@@ -74,6 +74,12 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// ── Self-applying schema: separate 10ml stock column (one check per instance) ──
+const { ensureVariantStockSchema } = require('./services/variantStock');
+app.use('/api', (req, res, next) => {
+  ensureVariantStockSchema().then(() => next(), (e) => next(e));
+});
+
 // ── API Routes ──────────────────────────────────────────
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);

@@ -1,19 +1,7 @@
 const db = require('../config/db');
 const loggerService = require('./logger.service');
-
-/**
- * Builds purchasable size variants. Returns [] unless a 10ml price is configured,
- * in which case [main size, 10ml] is returned (storefront shows a size selector).
- */
-function buildVariants(sizeLabel, price, price10ml) {
-  const p10 = parseFloat(price10ml);
-  if (!(p10 > 0)) return [];
-  const mainLabel = sizeLabel && sizeLabel.toLowerCase() !== '10ml' ? sizeLabel : '100ml';
-  return [
-    { key: mainLabel, label: mainLabel, price: parseFloat(price) || 0 },
-    { key: '10ml', label: '10ml', price: p10 },
-  ];
-}
+// Size variants (main size + optional 10ml) with per-size stock
+const { buildVariants, anyInStock, availableFor, is10ml, adjustLine } = require('./variantStock');
 
 /**
  * STORE SERVICE (Public Customer Storefront)
@@ -193,7 +181,7 @@ class StoreService {
 
     // In stock only filter
     if (filters.in_stock === 'true' || filters.in_stock === true) {
-      conditions.push('pcp.stock_quantity > 0 AND pcp.is_available = 1');
+      conditions.push('pcp.is_available = 1 AND (pcp.stock_quantity > 0 OR (pcp.price_10ml > 0 AND pcp.stock_10ml > 0))');
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -249,6 +237,7 @@ class StoreService {
         COALESCE(pcp.price, 0) AS price,
         pcp.price_10ml AS price_10ml,
         COALESCE(pcp.stock_quantity, 0) AS stock_quantity,
+        pcp.stock_10ml AS stock_10ml,
         COALESCE(pcp.is_available, 1) AS is_available,
         -- Primary Image
         (
@@ -288,8 +277,8 @@ class StoreService {
         ...prod,
         price: parseFloat(prod.price) || 0,
         price_10ml: prod.price_10ml !== null && prod.price_10ml !== undefined ? parseFloat(prod.price_10ml) : null,
-        variants: buildVariants(prod.size_label, prod.price, prod.price_10ml),
-        in_stock: prod.stock_quantity > 0 && Boolean(prod.is_available),
+        variants: buildVariants(prod.size_label, prod.price, prod.price_10ml, prod),
+        in_stock: anyInStock(prod),
         currency: {
           code: country.currency_code,
           symbol: country.currency_symbol,
@@ -348,6 +337,7 @@ class StoreService {
         COALESCE(pcp.price, 0) AS price,
         pcp.price_10ml AS price_10ml,
         COALESCE(pcp.stock_quantity, 0) AS stock_quantity,
+        pcp.stock_10ml AS stock_10ml,
         COALESCE(pcp.is_available, 1) AS is_available,
         -- Country-specific SEO override if exists
         pcseo.seo_title AS country_seo_title,
@@ -478,7 +468,7 @@ class StoreService {
         '@type': 'Offer',
         priceCurrency: country.currency_code,
         price: parseFloat(product.price) || 0,
-        availability: product.stock_quantity > 0 && product.is_available
+        availability: anyInStock(product)
           ? 'https://schema.org/InStock'
           : 'https://schema.org/OutOfStock',
         itemCondition: 'https://schema.org/NewCondition',
@@ -518,12 +508,13 @@ class StoreService {
         price: parseFloat(product.price) || 0,
         price_10ml: product.price_10ml !== null && product.price_10ml !== undefined ? parseFloat(product.price_10ml) : null,
         stock_quantity: product.stock_quantity,
-        in_stock: product.stock_quantity > 0 && Boolean(product.is_available),
+        stock_10ml: product.stock_10ml !== null && product.stock_10ml !== undefined ? parseInt(product.stock_10ml, 10) : null,
+        in_stock: anyInStock(product),
         currency_code: country.currency_code,
         currency_symbol: country.currency_symbol,
         country_code: country.code,
       },
-      variants: buildVariants(product.size_label, product.price, product.price_10ml),
+      variants: buildVariants(product.size_label, product.price, product.price_10ml, product),
       images,
       primary_image: mainImage,
       notes_pyramid: notesPyramid,
@@ -633,7 +624,7 @@ class StoreService {
 
         // Fetch pricing & lock stock quantity row
         const [pricingRows] = await conn.execute(
-          `SELECT price, price_10ml, cost_price, stock_quantity, is_available
+          `SELECT price, price_10ml, cost_price, stock_quantity, stock_10ml, is_available
            FROM product_country_pricing
            WHERE product_id = ? AND country_id = ? FOR UPDATE`,
           [productId, countryId]
@@ -648,17 +639,22 @@ class StoreService {
           throw Object.assign(new Error(`Product "${prod.name}" is currently unavailable`), { statusCode: 400 });
         }
 
-        if (pricing.stock_quantity < quantity) {
-          throw Object.assign(
-            new Error(`Insufficient stock for "${prod.name}". Available: ${pricing.stock_quantity}, requested: ${quantity}`),
-            { statusCode: 400 }
-          );
-        }
-
         // Server-side authoritative pricing (10ml variant uses its own price)
-        const wants10ml = String(rawItem.variant || rawItem.variant_key || '').toLowerCase() === '10ml';
+        const wants10ml = is10ml(rawItem.variant || rawItem.variant_key);
         if (wants10ml && !(parseFloat(pricing.price_10ml) > 0)) {
           throw Object.assign(new Error(`10ml size is not available for "${prod.name}"`), { statusCode: 400 });
+        }
+
+        // Stock of the chosen size (the 10ml size has its own counter when one is set)
+        const sizeLabel = wants10ml ? '10ml' : (prod.size_name || '100ml');
+        const available = availableFor(pricing, wants10ml ? '10ml' : null);
+        if (available < quantity) {
+          throw Object.assign(
+            new Error(available > 0
+              ? `Insufficient stock for "${prod.name}" (${sizeLabel}). Available: ${available}, requested: ${quantity}`
+              : `"${prod.name}" (${sizeLabel}) is out of stock`),
+            { statusCode: 400 }
+          );
         }
         const unitPrice = wants10ml ? parseFloat(pricing.price_10ml) : (parseFloat(pricing.price) || 0);
         const costPrice = pricing.cost_price !== null ? parseFloat(pricing.cost_price) : 0;
@@ -821,13 +817,8 @@ class StoreService {
           ]
         );
 
-        // Deduct inventory atomically
-        await conn.execute(
-          `UPDATE product_country_pricing
-           SET stock_quantity = stock_quantity - ?
-           WHERE product_id = ? AND country_id = ?`,
-          [item.quantity, item.product_id, countryId]
-        );
+        // Deduct inventory atomically (a 10ml line draws from the 10ml counter when it has one)
+        await adjustLine(conn, { productId: item.product_id, countryId, sizeName: item.size_name, delta: -item.quantity });
       }
 
       // 9. Initial order status history

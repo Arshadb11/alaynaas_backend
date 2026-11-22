@@ -215,7 +215,7 @@ class ProductService {
     const products = await db.query(
       `SELECT 
         p.id, p.name, p.name_ar, p.slug, p.sku,
-        (SELECT COALESCE(SUM(stock_quantity), 0) FROM product_country_pricing WHERE product_id = p.id) AS stock_quantity,
+        (SELECT COALESCE(SUM(stock_quantity + COALESCE(CASE WHEN price_10ml > 0 THEN stock_10ml END, 0)), 0) FROM product_country_pricing WHERE product_id = p.id) AS stock_quantity,
         p.status, p.is_featured, p.is_limited_edition, p.edition_size, p.is_bundle, p.gender, p.specifications,
         (SELECT COUNT(*) FROM product_bundle_items WHERE bundle_product_id = p.id) AS bundle_items_count,
         p.created_at, p.updated_at, p.deleted_at,
@@ -230,7 +230,10 @@ class ProductService {
          JOIN olfactory_families of2 ON of2.id = pof2.olfactory_family_id
          WHERE pof2.product_id = p.id) AS olfactory_families_names,
         pcp.price, pcp.cost_price, pcp.is_available,
-        pcp.stock_quantity AS country_stock_quantity,
+        -- Units across sizes: main stock plus the 10ml size's own stock when it has one
+        pcp.stock_quantity + COALESCE(CASE WHEN pcp.price_10ml > 0 THEN pcp.stock_10ml END, 0) AS country_stock_quantity,
+        pcp.stock_quantity AS country_main_stock,
+        CASE WHEN pcp.price_10ml > 0 THEN pcp.stock_10ml END AS country_stock_10ml,
         pcp.low_stock_threshold AS country_low_stock_threshold,
         co.currency_code, co.currency_symbol, co.decimal_places,
         (SELECT url FROM product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS primary_image_url
@@ -361,6 +364,7 @@ class ProductService {
           pcp.cost_price,
           pcp.price_10ml,
           pcp.stock_quantity,
+          pcp.stock_10ml,
           pcp.low_stock_threshold,
           pcp.is_available,
           c.name AS country_name,
@@ -616,6 +620,8 @@ class ProductService {
           ? parseFloat(pr.price_10ml)
           : null,
         stock_quantity: pr.stock_quantity !== undefined ? (parseInt(pr.stock_quantity) || 0) : 0,
+        // Blank = the 10ml size shares the main stock
+        stock_10ml: pr.stock_10ml !== undefined && pr.stock_10ml !== null && pr.stock_10ml !== '' ? Math.max(0, parseInt(pr.stock_10ml) || 0) : null,
         low_stock_threshold: pr.low_stock_threshold !== undefined && pr.low_stock_threshold !== null ? parseInt(pr.low_stock_threshold) : 5,
         is_available: pr.is_available === undefined || pr.is_available === null
           ? true
@@ -962,24 +968,29 @@ class ProductService {
       const has10ml = canUpdatePricing && pr.price_10ml !== undefined;
       const parsed10ml = parseFloat(pr.price_10ml);
       const price10ml = has10ml && parsed10ml > 0 ? parsed10ml : null;
+      // 10ml stock is optional: blank / null means the 10ml size shares the main stock
+      const has10mlStock = pr.stock_10ml !== undefined;
+      const stock10ml = has10mlStock && pr.stock_10ml !== null && pr.stock_10ml !== '' ? Math.max(0, parseInt(pr.stock_10ml) || 0) : null;
 
       await db.query(
-        `INSERT INTO product_country_pricing (product_id, country_id, price, cost_price, price_10ml, stock_quantity, low_stock_threshold, is_available)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE 
+        `INSERT INTO product_country_pricing (product_id, country_id, price, cost_price, price_10ml, stock_quantity, stock_10ml, low_stock_threshold, is_available)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
             price = CASE WHEN ? = 1 THEN VALUES(price) ELSE price END,
             cost_price = CASE WHEN ? = 1 THEN VALUES(cost_price) ELSE cost_price END,
             price_10ml = CASE WHEN ? = 1 THEN VALUES(price_10ml) ELSE price_10ml END,
             stock_quantity = CASE WHEN ? = 1 THEN VALUES(stock_quantity) ELSE stock_quantity END,
+            stock_10ml = CASE WHEN ? = 1 THEN VALUES(stock_10ml) ELSE stock_10ml END,
             low_stock_threshold = CASE WHEN ? = 1 THEN VALUES(low_stock_threshold) ELSE low_stock_threshold END,
             is_available = CASE WHEN ? = 1 THEN VALUES(is_available) ELSE is_available END,
             updated_at = CURRENT_TIMESTAMP`,
         [
-          productId, countryId, price, costPrice, price10ml, stockQty, lowStock, isAvailable,
+          productId, countryId, price, costPrice, price10ml, stockQty, stock10ml, lowStock, isAvailable,
           hasPrice ? 1 : 0,
           hasCost ? 1 : 0,
           has10ml ? 1 : 0,
           hasStock ? 1 : 0,
+          has10mlStock ? 1 : 0,
           hasThreshold ? 1 : 0,
           hasAvailability ? 1 : 0,
         ]

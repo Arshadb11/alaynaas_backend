@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const countryService = require('./country.service');
 const loggerService = require('./logger.service');
+const { adjustLine } = require('./variantStock');
 
 // State transition validation matrix
 const ALLOWED_STATUS_TRANSITIONS = {
@@ -703,7 +704,7 @@ class OrderService {
       }
 
       // Fetch items for inventory synchronization
-      const [items] = await conn.execute('SELECT product_id, quantity FROM order_items WHERE order_id = ?', [orderId]);
+      const [items] = await conn.execute('SELECT product_id, quantity, size_name FROM order_items WHERE order_id = ?', [orderId]);
 
       // Deduct stock if transitioning from non-deducted to deducted
       const previouslyDeducted = ['confirmed', 'processing', 'packed', 'shipped', 'delivered'].includes(oldStatus);
@@ -711,30 +712,18 @@ class OrderService {
 
       if (!previouslyDeducted && shouldBeDeducted) {
         for (const item of items) {
-          const [pricing] = await conn.execute(
-            'SELECT stock_quantity FROM product_country_pricing WHERE product_id = ? AND country_id = ? FOR UPDATE',
-            [item.product_id, order[0].country_id]
-          );
-          if (!pricing[0] || pricing[0].stock_quantity < item.quantity) {
-            throw Object.assign(
-              new Error(`Insufficient stock to confirm order for product ID #${item.product_id}`),
-              { statusCode: 400 }
-            );
-          }
-          await conn.execute(
-            'UPDATE product_country_pricing SET stock_quantity = stock_quantity - ? WHERE product_id = ? AND country_id = ?',
-            [item.quantity, item.product_id, order[0].country_id]
-          );
+          await adjustLine(conn, {
+            productId: item.product_id, countryId: order[0].country_id, sizeName: item.size_name,
+            delta: -item.quantity, check: true,
+            onShort: () => `Insufficient stock to confirm order for product ID #${item.product_id}${item.size_name ? ` (${item.size_name})` : ''}`,
+          });
         }
       }
 
       // Restock inventory if cancelled or returned from a deducted state
       if (previouslyDeducted && ['cancelled', 'returned'].includes(new_status)) {
         for (const item of items) {
-          await conn.execute(
-            'UPDATE product_country_pricing SET stock_quantity = stock_quantity + ? WHERE product_id = ? AND country_id = ?',
-            [item.quantity, item.product_id, order[0].country_id]
-          );
+          await adjustLine(conn, { productId: item.product_id, countryId: order[0].country_id, sizeName: item.size_name, delta: item.quantity });
         }
       }
 
@@ -969,12 +958,9 @@ class OrderService {
 
       // 3. Optional inventory restocking
       if (restock_items) {
-        const [items] = await conn.execute('SELECT product_id, quantity FROM order_items WHERE order_id = ?', [orderId]);
+        const [items] = await conn.execute('SELECT product_id, quantity, size_name FROM order_items WHERE order_id = ?', [orderId]);
         for (const item of items) {
-          await conn.execute(
-            'UPDATE product_country_pricing SET stock_quantity = stock_quantity + ? WHERE product_id = ? AND country_id = ?',
-            [item.quantity, item.product_id, order[0].country_id]
-          );
+          await adjustLine(conn, { productId: item.product_id, countryId: order[0].country_id, sizeName: item.size_name, delta: item.quantity });
         }
       }
 
@@ -1169,24 +1155,13 @@ class OrderService {
    * Deduction fails with a clear error if stock is insufficient.
    */
   async _adjustStockForOrder(conn, order, direction) {
-    const [items] = await conn.execute('SELECT product_id, quantity FROM order_items WHERE order_id = ?', [order.id]);
+    const [items] = await conn.execute('SELECT product_id, quantity, size_name FROM order_items WHERE order_id = ?', [order.id]);
     for (const item of items) {
-      if (direction < 0) {
-        const [pricing] = await conn.execute(
-          'SELECT stock_quantity FROM product_country_pricing WHERE product_id = ? AND country_id = ? FOR UPDATE',
-          [item.product_id, order.country_id]
-        );
-        if (!pricing[0] || pricing[0].stock_quantity < item.quantity) {
-          throw Object.assign(
-            new Error(`Cannot restore ${order.order_number}: insufficient stock for product ID #${item.product_id}`),
-            { statusCode: 400 }
-          );
-        }
-      }
-      await conn.execute(
-        'UPDATE product_country_pricing SET stock_quantity = stock_quantity + ? WHERE product_id = ? AND country_id = ?',
-        [direction * item.quantity, item.product_id, order.country_id]
-      );
+      await adjustLine(conn, {
+        productId: item.product_id, countryId: order.country_id, sizeName: item.size_name,
+        delta: direction * item.quantity, check: direction < 0,
+        onShort: () => `Cannot restore ${order.order_number}: insufficient stock for product ID #${item.product_id}${item.size_name ? ` (${item.size_name})` : ''}`,
+      });
     }
   }
 

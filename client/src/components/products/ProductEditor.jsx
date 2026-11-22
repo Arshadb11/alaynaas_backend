@@ -243,6 +243,7 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
           cost_price: pr.cost_price || 0,
           price_10ml: pr.price_10ml || '',
           stock_quantity: isCloning ? 0 : pr.stock_quantity ?? 0,
+          stock_10ml: isCloning || pr.stock_10ml === null || pr.stock_10ml === undefined ? '' : pr.stock_10ml,
           low_stock_threshold: pr.low_stock_threshold ?? 5,
           is_available: pr.is_available === null || pr.is_available === undefined
             ? true
@@ -334,6 +335,7 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
           cost_price: 0,
           price_10ml: '',
           stock_quantity: 0,
+          stock_10ml: '',
           low_stock_threshold: 5,
           is_available: true,
           country_name: c.name,
@@ -665,6 +667,10 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
             cost_price: parseFloat(pr.cost_price) || 0,
             price_10ml: parseFloat(pr.price_10ml) > 0 ? parseFloat(pr.price_10ml) : null,
             stock_quantity: parseInt(pr.stock_quantity, 10) || 0,
+            // Blank = the 10ml size shares the main stock
+            stock_10ml: pr.stock_10ml === '' || pr.stock_10ml === null || pr.stock_10ml === undefined
+              ? null
+              : Math.max(0, parseInt(pr.stock_10ml, 10) || 0),
             low_stock_threshold: parseInt(pr.low_stock_threshold, 10) ?? 5,
             is_available: Boolean(pr.is_available),
           }));
@@ -1725,8 +1731,18 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
                       const decimals = countryPricing.decimal_places ?? countryMeta.decimal_places ?? 2;
                       const stockQty = parseInt(countryPricing.stock_quantity) || 0;
                       const lowThreshold = parseInt(countryPricing.low_stock_threshold) ?? 5;
-                      const isLowStock = stockQty > 0 && stockQty <= lowThreshold;
-                      const isOutOfStock = stockQty <= 0;
+                      const offers10ml = parseFloat(countryPricing.price_10ml) > 0;
+                      const own10ml = offers10ml && countryPricing.stock_10ml !== '' && countryPricing.stock_10ml !== null && countryPricing.stock_10ml !== undefined;
+                      const stock10 = own10ml ? parseInt(countryPricing.stock_10ml) || 0 : 0;
+                      const mainSize = (metadata.sizes || []).find((s) => String(s.id) === String(form.size_id))?.name || '100ml';
+                      const totalQty = stockQty + stock10;
+                      const isOutOfStock = totalQty <= 0;
+                      const isLowStock = !isOutOfStock && totalQty <= lowThreshold;
+                      const stockBadge = isOutOfStock
+                        ? 'Out of Stock'
+                        : own10ml && (stockQty <= 0 || stock10 <= 0)
+                          ? `${stockQty > 0 ? mainSize : '10ml'} only (${totalQty})`
+                          : isLowStock ? `Low Stock (${totalQty})` : `In Stock (${totalQty})`;
 
                       return (
                         <div
@@ -1753,7 +1769,7 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
                                           : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
                                         }`}
                                     >
-                                      {isOutOfStock ? 'Out of Stock' : isLowStock ? `Low Stock (${stockQty})` : `In Stock (${stockQty})`}
+                                      {stockBadge}
                                     </span>
                                   )}
                                 </div>
@@ -1844,7 +1860,7 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-surface-100 dark:border-surface-700/40">
                             <div>
                               <label className="text-[11px] font-semibold uppercase text-surface-600 dark:text-surface-400 mb-1 flex items-center justify-between">
-                                <span>Warehouse Stock</span>
+                                <span>{own10ml ? `${mainSize} Stock` : 'Warehouse Stock'}</span>
                                 <span className="font-mono text-purple-600 dark:text-purple-400 font-bold">{stockQty} units</span>
                               </label>
                               <input
@@ -1862,6 +1878,31 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
                                 className="input-field text-sm"
                               />
                             </div>
+
+                            {offers10ml && (
+                              <div>
+                                <label className="text-[11px] font-semibold uppercase text-surface-600 dark:text-surface-400 mb-1 flex items-center justify-between">
+                                  <span>10ml Stock <span className="normal-case font-normal">(optional)</span></span>
+                                  {own10ml && (
+                                    <span className="font-mono text-purple-600 dark:text-purple-400 font-bold">{stock10} units</span>
+                                  )}
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder="Blank: shares the main stock"
+                                  value={countryPricing.stock_10ml ?? ''}
+                                  onChange={(e) =>
+                                    updatePricingRow(
+                                      countryPricing.country_id,
+                                      'stock_10ml',
+                                      e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value) || 0)
+                                    )
+                                  }
+                                  className="input-field text-sm"
+                                />
+                              </div>
+                            )}
 
                             <div>
                               <label className="block text-[11px] font-semibold uppercase text-surface-600 dark:text-surface-400 mb-1">

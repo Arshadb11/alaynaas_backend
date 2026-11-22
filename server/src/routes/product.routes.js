@@ -72,6 +72,7 @@ const productSchema = Joi.object({
       cost_price: Joi.number().min(0).allow(null).optional(),
       price_10ml: Joi.number().min(0).allow(null, '').optional(),
       stock_quantity: Joi.number().integer().min(0).optional(),
+      stock_10ml: Joi.number().integer().min(0).allow(null, '').optional(),
       low_stock_threshold: Joi.number().integer().min(0).optional(),
       is_available: Joi.boolean().truthy(1).falsy(0).optional(),
     })
@@ -110,6 +111,7 @@ const updatePricingSchema = Joi.object({
       cost_price: Joi.number().min(0).allow(null).optional(),
       price_10ml: Joi.number().min(0).allow(null, '').optional(),
       stock_quantity: Joi.number().integer().min(0).optional(),
+      stock_10ml: Joi.number().integer().min(0).allow(null, '').optional(),
       low_stock_threshold: Joi.number().integer().min(0).optional(),
       is_available: Joi.boolean().truthy(1).falsy(0).optional(),
     })
