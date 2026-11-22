@@ -321,7 +321,7 @@ function compose(a, seed) {
   };
 }
 
-/* ═══════════════ The Crown Ritual: matching the answers to real products ═══════════════ */
+/* ═══════════════ Matching the answers to real products ═══════════════ */
 
 /* Product note names and family slugs → the same scent tags the answers use */
 const NOTE_TAGS = [
@@ -365,12 +365,13 @@ const TAG_LABEL = {
   mineral: ['mineral notes', 'النفحات المعدنية'], seductive: ['warmth', 'الدفء'],
 };
 
-/* Category slug → ritual role */
+/* Category slug → role in the set */
 const ROLE = (slug = '') => {
   const s = String(slug).toLowerCase();
   if (/discovery|sample/.test(s)) return 'discovery';
   if (/bakhoor|incense|oud-chips|dukhoon/.test(s)) return 'finish';
-  if (/oil|attar|ma-?attar|mukhallat/.test(s)) return 'base';
+  if (/ma-?attar/.test(s)) return 'finish'; // oud ma'attar: the other way to finish (before the oil rule, it contains "attar")
+  if (/oil|attar|mukhallat/.test(s)) return 'base';
   if (/exclusive|niche|private/.test(s)) return 'exclusive';
   if (/perfume|parfum|eau|fragrance/.test(s)) return 'signature';
   return null;
@@ -400,62 +401,80 @@ function fit(tw, p) {
 const whyText = (why) => {
   if (why.length === 2) return { en: `Chosen for its ${why[0][0]} and ${why[1][0]}.`, ar: `اخترناه لما فيه من ${why[0][1]} و${why[1][1]}.` };
   if (why.length === 1) return { en: `Chosen for its ${why[0][0]}.`, ar: `اخترناه لما فيه من ${why[0][1]}.` };
-  return { en: 'Chosen to complete your ritual.', ar: 'اخترناه ليكمل طقسك.' };
+  return { en: 'Chosen to round out your set.', ar: 'اخترناه ليكمل مجموعتك.' };
 };
 
-const STEPS = {
-  base: {
-    title: { en: 'The base', ar: 'القاعدة' },
-    how: { en: 'Warm a drop between your fingers and press it on your wrists, neck and behind the ears.', ar: 'دفّئ قطرة بين أصابعك وضعها على المعصمين والرقبة وخلف الأذنين.' },
+/* ═══════════════ The sample set: the event game's result ═══════════════
+ * Four perfumes to sample (Perfumes category only: never oils, exclusives or discovery sets)
+ * and one way to finish: a bakhoor tab or an oud ma'attar, whichever suits the answers better.
+ */
+const FINISH = {
+  bakhoor: {
+    title: { en: 'Bakhoor tab', ar: 'قرص البخور' },
+    how: { en: 'Light the tab on a burner and let the smoke pass through your clothes, your hair and your majlis.', ar: 'أشعل القرص في المبخرة ودع دخانه يعطّر ثيابك وشعرك ومجلسك.' },
   },
-  signature: {
-    title: { en: 'The signature', ar: 'التوقيع' },
-    how: { en: 'Spray two or three times over the oil from a hand’s length away. The oil anchors it, so it lasts longer.', ar: 'رشّه مرتين أو ثلاثًا فوق الزيت من مسافة شبر، فالزيت يثبّته ليدوم أطول.' },
-  },
-  finish: {
-    title: { en: 'The finish', ar: 'اللمسة الأخيرة' },
-    how: { en: 'Light a piece and let the smoke pass through your clothes, your hair and your majlis.', ar: 'أشعل قطعة ودع دخانها يعطّر ثيابك وشعرك ومجلسك.' },
+  maattar: {
+    title: { en: "Oud ma'attar", ar: 'معطّر العود' },
+    how: { en: 'Mist it over your clothes, cushions and the room for a soft trail of oud without smoke.', ar: 'رشّه على ثيابك والوسائد والغرفة لأثر عود ناعم بلا دخان.' },
   },
 };
+const finishKind = (slug = '') => (/ma-?attar/.test(String(slug).toLowerCase()) ? 'maattar' : 'bakhoor');
+const familyOf = (p) => (p.families || [])[0] || 'other';
 
 /**
- * Build the Crown Ritual from the live catalog.
  * @param a        cleaned answers
- * @param products [{ id, category_slug, families: [slug], notes: [{ name, level }], ... }] (in stock only)
- * @param name     the creation name ({ en, ar }) used in the story
+ * @param products in-stock catalog [{ id, category_slug, families: [slug], notes: [{ name, level }], ... }]
+ * @param count    how many perfume samples (4)
+ * @returns { samples: [{ product, match, why }], finish: { kind, title, how, product, why } | null }
  */
-function ritual(a, products, name) {
+function sampleSet(a, products, count = 4) {
   const tw = profileOf(a);
-  const scored = products.map((p) => ({ p, role: ROLE(p.category_slug), ...fit(tw, p) })).filter((x) => x.role);
-  const list = scored.filter((x) => x.role !== 'discovery');
-  const hi = list.length ? Math.max(...list.map((x) => x.score)) : 1;
-  const lo = list.length ? Math.min(...list.map((x) => x.score)) : 0;
-  const pct = (s) => Math.round(68 + 29 * ((s - lo) / (hi - lo || 1)));
-  const best = (roles, not = []) => list.filter((x) => roles.includes(x.role) && !not.includes(x.p.id)).sort((x, y) => y.score - x.score);
+  const scored = products.map((p) => ({ p, role: ROLE(p.category_slug), ...fit(tw, p) }));
+  // Perfumes only: a safety net also keeps out anything named as an oil, even if filed under a perfume category
+  const perfumes = scored.filter((x) => x.role === 'signature' && !/\b(oil|dehn|dhn|attar|mukhallat)\b/i.test(`${x.p.name} ${x.p.slug}`));
+  const hi = perfumes.length ? Math.max(...perfumes.map((x) => x.score)) : 1;
+  const lo = perfumes.length ? Math.min(...perfumes.map((x) => x.score)) : 0;
+  // Spread between 72% and 98% so every sample feels chosen, with the best clearly on top
+  const pct = (s) => Math.round(72 + 26 * ((s - lo) / (hi - lo || 1)));
 
-  const steps = [];
-  const pickStep = (role, roles) => {
-    const top = best(roles)[0];
-    if (top) steps.push({ role, title: STEPS[role].title, how: STEPS[role].how, product: top.p, match: pct(top.score), why: whyText(top.why) });
-  };
-  pickStep('base', ['base']);
-  pickStep('signature', best(['signature']).length ? ['signature'] : ['exclusive']);
-  pickStep('finish', ['finish']);
+  // Best first, but a family already in the set counts a little less, so the four samples differ
+  const samples = [];
+  const used = {};
+  const step = (hi - lo || 1) * 0.15;
+  let pool = [...perfumes];
+  while (samples.length < count && pool.length) {
+    const best = pool.reduce((b, x) => {
+      const eff = x.score - step * (used[familyOf(x.p)] || 0);
+      return !b || eff > b.eff ? { x, eff } : b;
+    }, null).x;
+    samples.push({ product: best.p, match: pct(best.score), why: whyText(best.why) });
+    used[familyOf(best.p)] = (used[familyOf(best.p)] || 0) + 1;
+    pool = pool.filter((x) => x !== best);
+  }
+  samples.sort((x, y) => y.match - x.match);
 
-  const used = steps.map((s) => s.product.id);
-  const matches = best(['signature', 'exclusive'], used).slice(0, 3)
-    .map((x) => ({ product: x.p, match: pct(x.score), why: whyText(x.why) }));
-  const discovery = scored.find((x) => x.role === 'discovery')?.p || null;
+  // Bakhoor suits lovers of smoke and incense; the ma'attar suits those who avoid smoke or want it fresh
+  const smoke = (tw.smoky || 0) + (tw.incense || 0) + (tw.oud || 0) * 0.5;
+  const soft = (tw.fresh || 0) + (tw.musk || 0) + (tw.floral || 0) * 0.5 - (tw.smoky || 0);
+  const finishes = scored.filter((x) => x.role === 'finish').map((x) => {
+    const kind = finishKind(x.p.category_slug);
+    return { ...x, kind, total: x.score + (kind === 'bakhoor' ? smoke : soft) * 0.35 };
+  }).sort((x, y) => y.total - x.total);
+  const f = finishes[0];
+  const finish = f ? { kind: f.kind, title: FINISH[f.kind].title, how: FINISH[f.kind].how, product: f.p, why: whyText(f.why) } : null;
+  return { samples, finish };
+}
 
+/** The intro line of a set, in the guest's words. */
+function setStory(a, name) {
   const mood = (a.mood || []).find((m) => W.mood[m]) || 'majestic';
   const place = W.place[a.place] ? a.place : 'desert';
   const who = WHO_TEXT[a.who] || WHO_TEXT.self;
   const occ = OCCASION_LINE[a.occasion] || OCCASION_LINE.special;
-  const story = {
-    en: `${name.en} is the scent signature we drew for ${who[0]}, ${PLACE_LINE[place][0]}. We layered it from our own creations, whose notes ${MOOD_LINE[mood][0]}, ${occ[0]}.`,
-    ar: `«${name.ar}» هو التوقيع العطري الذي رسمناه ${who[1]}، ${PLACE_LINE[place][1]}. نسجناه من إبداعاتنا، ونوتاتها ${MOOD_LINE[mood][1]}، ${occ[1]}.`,
+  return {
+    en: `${name.en} is the scent profile we read for ${who[0]}, ${PLACE_LINE[place][0]}. These four perfumes ${MOOD_LINE[mood][0]}, each in its own way, ${occ[0]}. Try them one by one and keep the one that feels like you.`,
+    ar: `«${name.ar}» هو الملف العطري الذي قرأناه ${who[1]}، ${PLACE_LINE[place][1]}. هذه العطور الأربعة ${MOOD_LINE[mood][1]}، كلٌّ على طريقته، ${occ[1]}. جرّبها واحدًا تلو الآخر واحتفظ بالذي يشبهك.`,
   };
-  return { story, steps, matches, discovery };
 }
 
-module.exports = { compose, OPTIONS, ritual, profileOf, ROLE };
+module.exports = { compose, OPTIONS, sampleSet, setStory, profileOf, ROLE };

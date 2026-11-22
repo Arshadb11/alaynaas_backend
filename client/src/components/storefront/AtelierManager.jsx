@@ -4,27 +4,18 @@ import { toast } from '../ui/Toast';
 import { usePermission } from '../../hooks/usePermission';
 import { useBranding } from '../../context/BrandingContext';
 import { STOREFRONT_ORIGIN } from '../../config/env';
-import { HiOutlineSave, HiOutlineTrash, HiOutlineSparkles, HiOutlineExternalLink, HiOutlineSearch } from 'react-icons/hi';
+import { ATELIER_STATUS_CONFIG, ATELIER_ANSWER_LABELS, ATELIER_SAMPLE_COUNT } from '../../config/atelierConfig';
+import AtelierStatusBadge from './AtelierStatusBadge';
+import { HiOutlineSave, HiOutlineTrash, HiOutlineSparkles, HiOutlineExternalLink, HiOutlineSearch, HiOutlineGift } from 'react-icons/hi';
 
 /**
  * ATELIER MANAGER (Storefront sub-module)
- * Settings for the Atelier page (/atelier): customers answer a few questions and receive their
- * Crown Ritual, a layering of real products (oil + perfume + bakhoor) with three more matches.
- * Ordering the whole ritual takes the discount below; the order note tells the team to add the gift.
+ * The Atelier (/atelier) is a short scent game for the website and for events: guests answer six
+ * questions and receive four perfume samples and one bakhoor or oud ma'attar from the shop.
+ * They claim the set with name + WhatsApp; each claim is a lead below with the exact items to hand over.
  */
 
-const KEYS = ['atelier_enabled', 'atelier_ritual_discount', 'atelier_gift_en', 'atelier_gift_ar'];
-const STATUS = {
-  created: ['Created', 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300'],
-  reserved: ['Reserved', 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'],
-  contacted: ['Contacted', 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300'],
-  ordered: ['Ordered', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'],
-  gift_given: ['Gift given', 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300'],
-  archived: ['Archived', 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400'],
-};
-const ANSWER_LABELS = {
-  who: 'For', mood: 'Mood', place: 'Place', occasion: 'Occasion', loves: 'Loves', avoid: 'Avoids', intensity: 'Intensity (1-5)',
-};
+const KEYS = ['atelier_enabled', 'atelier_gift_en', 'atelier_gift_ar'];
 
 const inputCls = 'w-full px-3 py-2 rounded-lg text-sm border border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900 text-surface-900 dark:text-surface-100 disabled:opacity-60';
 const labelCls = 'block text-[11px] uppercase tracking-wider text-surface-500 mb-1';
@@ -54,8 +45,6 @@ function Settings({ canUpdate }) {
 
   const set = (k) => (e) => setV((s) => ({ ...s, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const save = async () => {
-    const d = String(v.atelier_ritual_discount ?? '').trim();
-    if (d && !(Number(d) >= 0 && Number(d) <= 50)) return toast.error('Ritual discount must be a number from 0 to 50');
     try {
       setSaving(true);
       await api.put('/settings', Object.fromEntries(KEYS.map((k) => [k, k === 'atelier_enabled' ? Boolean(v[k]) : String(v[k] ?? '').trim()])));
@@ -72,13 +61,13 @@ function Settings({ canUpdate }) {
     <div className={cardCls}>
       <div className="flex items-center justify-between mb-3 gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Atelier: the Crown Ritual</h3>
+          <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Atelier: the scent game</h3>
           <p className="text-xs text-surface-500">
-            Customers answer a few questions at{' '}
+            Guests play at{' '}
             <a className="text-primary-600 hover:underline" href={`${STOREFRONT_ORIGIN}/atelier`} target="_blank" rel="noreferrer">{STOREFRONT_ORIGIN.replace(/^https?:\/\//, '')}/atelier</a>{' '}
-            and receive their Crown Ritual: an oil, a perfume and bakhoor from your shop that suit them, plus three more matches.
-            Products are chosen from their notes and fragrance families, so keep those filled in on each product.
-            When the whole ritual is ordered together, the discount below is applied and the order note says to add the gift.
+            on their phone or on your stand's tablet. Six quick questions pick {ATELIER_SAMPLE_COUNT} perfume samples (Perfumes category only)
+            and one bakhoor tab or oud ma&apos;attar (Bakhoor and Oud Ma&apos;attar categories). Products are matched by their notes and
+            fragrance families, so keep those filled in. Each set is saved when it is made, so the list below shows exactly what to hand over.
           </p>
         </div>
         {canUpdate && (
@@ -90,15 +79,12 @@ function Settings({ canUpdate }) {
       <label className="inline-flex items-center gap-2 text-sm text-surface-800 dark:text-surface-200 mb-3">
         <input type="checkbox" disabled={!canUpdate} checked={Boolean(v.atelier_enabled)} onChange={set('atelier_enabled')} /> Atelier page is live on the website
       </label>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <Field label="Ritual discount (%)" hint="Off the ritual products when all are ordered together. 0 = no discount.">
-          <input className={inputCls} inputMode="decimal" disabled={!canUpdate} value={v.atelier_ritual_discount} onChange={set('atelier_ritual_discount')} />
-        </Field>
-        <Field label="Gift with the ritual (English)" className="md:col-span-3" hint="Shown under the ritual on the result page. Leave empty to hide.">
+      <div className="grid grid-cols-1 gap-3">
+        <Field label="How guests claim their samples (English)" hint="Shown above the claim form on the result. Leave empty to hide.">
           <input className={inputCls} disabled={!canUpdate} value={v.atelier_gift_en} onChange={set('atelier_gift_en')} />
         </Field>
-        <Field label="Gift with the ritual (Arabic)" className="md:col-span-3">
-          <input className={inputCls} dir="rtl" disabled={!canUpdate} value={v.atelier_gift_ar} onChange={set('atelier_gift_ar')} />
+        <Field label="How guests claim their samples (Arabic)">
+          <input className={`${inputCls} font-arabic`} dir="rtl" disabled={!canUpdate} value={v.atelier_gift_ar} onChange={set('atelier_gift_ar')} />
         </Field>
       </div>
     </div>
@@ -109,15 +95,37 @@ function waLink(item) {
   const digits = String(item.phone || '').replace(/\D/g, '');
   const name = item.formula?.name || {};
   const text = item.lang === 'ar'
-    ? `مرحبًا ${item.name}، معك عطور عاليناء. شكرًا لتركيب عطرك «${name.ar}» (${item.code}). يسعدنا تجهيزه لك، ومعه هديتك المجانية.`
-    : `Hello ${item.name}, this is ALAYNAA'S Parfums. Thank you for composing "${name.en}" (${item.code}). We'd love to prepare it for you, together with your complimentary gift.`;
+    ? `مرحبًا ${item.name}، معك عطور عاليناء. شكرًا لمشاركتك في الأتيليه «${name.ar}» (${item.code}). عيناتك الأربع ولمستك الأخيرة جاهزة، متى يناسبك أن نرسلها؟`
+    : `Hello ${item.name}, this is ALAYNAA'S Parfums. Thank you for playing the Atelier, "${name.en}" (${item.code}). Your four samples and your finishing touch are ready. When would suit you to receive them?`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
+/** The saved set: four samples and the finish (older creations have none saved; their result page builds one). */
+function SetList({ set }) {
+  if (!set?.samples?.length) return <p className="text-xs text-surface-500">Open the result page to see this creation&apos;s set.</p>;
+  return (
+    <ol className="text-xs space-y-1">
+      {set.samples.map((s, i) => (
+        <li key={s.product?.id || i} className="flex items-baseline gap-2">
+          <span className="font-mono text-surface-400 w-4">{i + 1}</span>
+          <span className="font-medium text-surface-900 dark:text-surface-100">{s.product?.name}</span>
+          <span className="text-surface-500">{s.match}% match</span>
+        </li>
+      ))}
+      {set.finish && (
+        <li className="flex items-baseline gap-2 pt-1 border-t border-surface-200 dark:border-surface-700">
+          <HiOutlineGift className="w-3.5 h-3.5 text-surface-400 self-center" />
+          <span className="font-medium text-surface-900 dark:text-surface-100">{set.finish.product?.name}</span>
+          <span className="text-surface-500">{set.finish.title?.en}</span>
+        </li>
+      )}
+    </ol>
+  );
 }
 
 function Lead({ item, canUpdate, onChanged }) {
   const [note, setNote] = useState(item.admin_note || '');
   const f = item.formula || {};
-  const [label, cls] = STATUS[item.status] || STATUS.created;
 
   const update = async (body) => {
     try {
@@ -135,13 +143,12 @@ function Lead({ item, canUpdate, onChanged }) {
   return (
     <div className="mt-2 rounded-lg bg-surface-50 dark:bg-surface-800 p-3 text-sm space-y-3">
       <div className="grid md:grid-cols-2 gap-3">
-        <div>
-          <p className="font-semibold text-surface-900 dark:text-surface-100">{f.name?.en} <span className="font-normal text-surface-500" dir="rtl">· {f.name?.ar}</span></p>
-          <p className="text-xs text-surface-500">{(f.accords || []).slice(0, 3).map((a) => a.en).join(', ')}{item.label_name ? ` · Name on the bottle: "${item.label_name}"` : ''}</p>
-          <p className="text-xs text-surface-500 mt-1">Open the result page to see the ritual and matches.</p>
+        <div className="space-y-2">
+          <p className="font-semibold text-surface-900 dark:text-surface-100">{f.name?.en} <span className="font-normal text-surface-500 font-arabic" dir="rtl">· {f.name?.ar}</span></p>
+          <SetList set={f.set} />
         </div>
         <div className="text-xs space-y-0.5">
-          {Object.entries(ANSWER_LABELS).map(([k, l]) => {
+          {Object.entries(ATELIER_ANSWER_LABELS).map(([k, l]) => {
             const val = item.answers?.[k];
             const txt = Array.isArray(val) ? val.join(', ') : val;
             return txt ? <p key={k}><span className="text-surface-500">{l}:</span> {String(txt).replace(/_/g, ' ')}</p> : null;
@@ -151,17 +158,22 @@ function Lead({ item, canUpdate, onChanged }) {
       </div>
       <div>
         <span className={labelCls}>Team note</span>
-        <textarea className={inputCls} rows={2} disabled={!canUpdate} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => note !== (item.admin_note || '') && update({ admin_note: note })} placeholder="e.g. Called, wants 50ml, delivery Friday" />
+        <textarea className={inputCls} rows={2} disabled={!canUpdate} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => note !== (item.admin_note || '') && update({ admin_note: note })} placeholder="e.g. Given at Global Village, loved Oud Smoke" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {item.phone && (
           <a href={waLink(item)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700">WhatsApp {item.name?.split(' ')[0]}</a>
         )}
         <a href={`${STOREFRONT_ORIGIN}/atelier/${item.code}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline"><HiOutlineExternalLink className="w-3.5 h-3.5" /> View result page</a>
-        <span className={`ml-auto px-2 py-0.5 rounded text-[11px] ${cls}`}>{label}</span>
+        {canUpdate && item.status !== 'gift_given' && (
+          <button type="button" onClick={() => update({ status: 'gift_given' })} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-violet-300 text-violet-700 dark:border-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-900/30">
+            <HiOutlineGift className="w-3.5 h-3.5" /> Mark samples given
+          </button>
+        )}
+        <span className="ml-auto"><AtelierStatusBadge status={item.status} /></span>
         {canUpdate && (
           <select className="px-2 py-1 rounded-lg text-xs border border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900" value={item.status} onChange={(e) => update({ status: e.target.value })}>
-            {Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
+            {Object.entries(ATELIER_STATUS_CONFIG).map(([k, { label }]) => <option key={k} value={k}>{label}</option>)}
           </select>
         )}
         {canUpdate && <button type="button" onClick={remove} className="inline-flex items-center gap-1 text-xs text-red-600 hover:underline"><HiOutlineTrash className="w-3.5 h-3.5" /> Delete</button>}
@@ -172,7 +184,7 @@ function Lead({ item, canUpdate, onChanged }) {
 
 function Leads({ canUpdate }) {
   const [data, setData] = useState({ items: [], total: 0, counts: {} });
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -190,17 +202,19 @@ function Leads({ canUpdate }) {
   useEffect(() => { const t = setTimeout(load, q ? 300 : 0); return () => clearTimeout(t); }, [load, q]);
 
   const c = data.counts || {};
-  const leads = (c.reserved || 0) + (c.contacted || 0) + (c.ordered || 0) + (c.gift_given || 0);
+  const claimed = (c.reserved || 0) + (c.contacted || 0) + (c.ordered || 0) + (c.gift_given || 0);
   const tabs = [
-    ['all', `All creations (${leads + (c.created || 0)})`], ['ordered', `Ordered (${c.ordered || 0})`], ['gift_given', 'Gift given'],
-    ...(c.reserved || c.contacted ? [['', `Old reservations (${(c.reserved || 0) + (c.contacted || 0)})`]] : []),
+    ['', `Claimed (${claimed})`],
+    ['reserved', `Waiting for samples (${c.reserved || 0})`],
+    ['gift_given', `Samples given (${c.gift_given || 0})`],
+    ['all', `Everyone who played (${claimed + (c.created || 0)})`],
     ['archived', 'Archived'],
   ];
 
   return (
     <div className={cardCls}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 inline-flex items-center gap-2"><HiOutlineSparkles className="w-4 h-4" /> Creations</h3>
+        <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 inline-flex items-center gap-2"><HiOutlineSparkles className="w-4 h-4" /> Guests</h3>
         <label className="relative">
           <HiOutlineSearch className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-400" />
           <input className={`${inputCls} pl-8 py-1.5 w-56`} placeholder="Code, name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -208,31 +222,34 @@ function Leads({ canUpdate }) {
       </div>
       <div className="flex flex-wrap gap-1.5 mb-3">
         {tabs.map(([k, label]) => (
-          <button key={k} type="button" onClick={() => { setStatus(k); setOpen(null); }}
+          <button key={k || 'claimed'} type="button" onClick={() => { setStatus(k); setOpen(null); }}
             className={`px-3 py-1 rounded-lg text-xs border ${status === k ? 'bg-primary-600 text-white border-primary-600' : 'border-surface-300 dark:border-surface-700 text-surface-600 dark:text-surface-300'}`}>{label}</button>
         ))}
       </div>
-      <p className="text-[11px] text-surface-500 mb-2">Every result people created. A creation turns "Ordered" by itself when its whole ritual is ordered, and the order number is added to its note.</p>
+      <p className="text-[11px] text-surface-500 mb-2">At an event, search the code the guest shows you, hand over the set and press "Mark samples given".</p>
       {loading ? <p className="text-sm text-surface-500">Loading…</p> : data.items.length === 0 ? (
         <p className="text-sm text-surface-500">Nothing here yet.</p>
       ) : (
         <ul className="divide-y divide-surface-200 dark:divide-surface-800">
           {data.items.map((it) => {
-            const [label, cls] = STATUS[it.status] || STATUS.created;
+            const set = it.formula?.set;
             return (
               <li key={it.id} className="py-2">
                 <button type="button" onClick={() => setOpen(open === it.id ? null : it.id)} className="w-full text-left flex items-start justify-between gap-3">
                   <span className="min-w-0">
                     <span className="text-sm font-medium text-surface-900 dark:text-surface-100">
                       <span className="font-mono text-xs text-surface-500 mr-2">{it.code}</span>
-                      {it.name || <span className="italic text-surface-500">Anonymous</span>}
+                      {it.name || <span className="italic text-surface-500">Not claimed</span>}
                       {it.phone && <span className="font-normal text-surface-500"> · {it.phone}</span>}
-                      {it.size && <span className="font-normal text-surface-500"> · {it.size}ml</span>}
                     </span>
-                    <span className="block text-xs text-surface-500 truncate">{it.formula?.name?.en} · {(it.formula?.accords || []).slice(0, 3).map((a) => a.en).join(', ')}</span>
+                    <span className="block text-xs text-surface-500 truncate">
+                      {set?.samples?.length
+                        ? [...set.samples.map((s) => s.product?.name), set.finish?.product?.name].filter(Boolean).join(' · ')
+                        : it.formula?.name?.en}
+                    </span>
                   </span>
                   <span className="flex flex-col items-end gap-1 shrink-0">
-                    <span className={`px-2 py-0.5 rounded text-[11px] ${cls}`}>{label}</span>
+                    <AtelierStatusBadge status={it.status} />
                     <span className="text-[11px] text-surface-500 whitespace-nowrap">{new Date(it.reserved_at || it.created_at).toLocaleString()}</span>
                   </span>
                 </button>

@@ -78,7 +78,7 @@ const createOrderBodySchema = Joi.object({
     })
   ).min(1).required(),
   totals: Joi.object().optional(), // Recalculated server-side from DB
-  atelier_code: Joi.string().trim().pattern(/^AL-[A-Z0-9]{5}$/i).allow('', null).optional(), // Crown Ritual discount (re-checked server-side)
+  atelier_code: Joi.string().trim().allow('', null).optional(), // ignored: sent by carts from the retired Crown Ritual
 });
 
 const checkoutLimiter = rateLimit({

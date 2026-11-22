@@ -1,35 +1,38 @@
 /**
- * AtelierService: "Compose your own perfume" (storefront /atelier) and its leads (Admin > Storefront > Atelier).
+ * AtelierService: the scent game (storefront /atelier), played online and at events, and its leads
+ * (Admin > Storefront > Atelier).
  *
- * Flow: compose (anonymous, stored with a share code) → reserve (name + WhatsApp, becomes a lead)
- * → the team contacts, takes the order and hands the free gift (statuses below).
+ * Flow: play (anonymous, stored with a code) → the engine picks four perfume samples and one bakhoor
+ * or oud ma'attar, saved with the creation → claim (name + WhatsApp, becomes a lead) → the team hands
+ * the samples over at the stand, or contacts the guest (statuses in shared/atelier-constants).
  * The table and settings are created on first use, so no manual migration is needed.
  */
 const crypto = require('crypto');
 const db = require('../config/db');
 const redisClient = require('../config/redis');
 const loggerService = require('./logger.service');
-const { compose, OPTIONS, ritual } = require('./atelier.engine');
+const { compose, OPTIONS, sampleSet, setStory } = require('./atelier.engine');
+const { ATELIER_STATUSES: STATUSES, ATELIER_SAMPLE_COUNT } = require('../../../shared/atelier-constants.cjs');
 
 const err = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
-const STATUSES = ['created', 'reserved', 'contacted', 'ordered', 'gift_given', 'archived'];
 const SIZES = ['30', '50', '100'];
-const GIFT_EN = 'Order your whole ritual and we add complimentary 2ml samples to your parcel.';
-const GIFT_AR = 'اطلب طقسك كاملًا ونضيف إلى طلبك عينات مجانية بحجم 2 مل.';
+const GIFT_EN = 'Leave your name and WhatsApp to claim your four samples and your finishing touch. At our stand we hand them to you right away; online, we message you to arrange them.';
+const GIFT_AR = 'اترك اسمك ورقم واتساب لتحصل على عيناتك الأربع ولمستك الأخيرة. في جناحنا نسلّمها لك فورًا، وعبر الموقع نراسلك لترتيبها.';
+const RITUAL_GIFT_EN = 'Order your whole ritual and we add complimentary 2ml samples to your parcel.';
+const RITUAL_GIFT_AR = 'اطلب طقسك كاملًا ونضيف إلى طلبك عينات مجانية بحجم 2 مل.';
 
 const SETTINGS = [
   ['atelier_enabled', 'true', 'boolean', 'Show the Atelier (compose your perfume) page'],
   ['atelier_price_30', '', 'string', 'Atelier price for 30ml (AED, empty hides the size)'],
   ['atelier_price_50', '', 'string', 'Atelier price for 50ml (AED, empty hides the size)'],
   ['atelier_price_100', '', 'string', 'Atelier price for 100ml (AED, empty hides the size)'],
-  ['atelier_gift_en', GIFT_EN, 'string', 'Atelier gift with a full ritual order (English)'],
-  ['atelier_gift_ar', GIFT_AR, 'string', 'Atelier gift with a full ritual order (Arabic)'],
-  ['atelier_ritual_discount', '10', 'string', 'Discount % when the whole Crown Ritual is ordered together (0 = none)'],
+  ['atelier_gift_en', GIFT_EN, 'string', 'Atelier: how guests claim their samples (English)'],
+  ['atelier_gift_ar', GIFT_AR, 'string', 'Atelier: how guests claim their samples (Arabic)'],
 ];
-// The first offer text (reserve a custom formula) is replaced by the ritual offer unless the team already edited it
+// Earlier offer texts (custom formula, then the Crown Ritual) move to the sample-set text unless the team edited them
 const OLD_GIFT = {
-  atelier_gift_en: ['Reserve your formula and receive a complimentary discovery set of four 2ml fragrances.', GIFT_EN],
-  atelier_gift_ar: ['احجز تركيبتك واحصل مجانًا على مجموعة استكشاف من أربعة عطور بحجم 2 مل.', GIFT_AR],
+  atelier_gift_en: [['Reserve your formula and receive a complimentary discovery set of four 2ml fragrances.', RITUAL_GIFT_EN], GIFT_EN],
+  atelier_gift_ar: [['احجز تركيبتك واحصل مجانًا على مجموعة استكشاف من أربعة عطور بحجم 2 مل.', RITUAL_GIFT_AR], GIFT_AR],
 };
 
 let ready = null;
@@ -64,8 +67,8 @@ function ensureSchema() {
           ['atelier', key, value, type, description]
         );
       }
-      for (const [key, [from, to]] of Object.entries(OLD_GIFT)) {
-        await db.query('UPDATE system_settings SET `value` = ? WHERE `key` = ? AND `value` = ?', [to, key, from]);
+      for (const [key, [olds, to]] of Object.entries(OLD_GIFT)) {
+        for (const from of olds) await db.query('UPDATE system_settings SET `value` = ? WHERE `key` = ? AND `value` = ?', [to, key, from]);
       }
       if (redisClient) { try { await redisClient.del('settings:public'); } catch { /* ignore */ } }
     })().catch((e) => { ready = null; throw e; });
@@ -73,7 +76,7 @@ function ensureSchema() {
   return ready;
 }
 
-/* ── The live catalog for the ritual (in-stock products with their notes), cached for 5 minutes ── */
+/* ── The live catalog for the sample set (in-stock products with their notes), cached for 5 minutes ── */
 let catalogCache = { at: 0, items: null };
 async function catalog() {
   if (catalogCache.items && Date.now() - catalogCache.at < 5 * 60 * 1000) return catalogCache.items;
@@ -87,6 +90,7 @@ async function catalog() {
   const items = all.filter((p) => p.in_stock && p.price > 0 && !p.is_bundle).map((p) => ({
     id: p.id, slug: p.slug, name: p.name, name_ar: p.name_ar || p.name, category_slug: p.category_slug,
     category: { en: p.category_name, ar: p.category_name_ar || p.category_name },
+    line: { en: p.short_description || '', ar: p.short_description_ar || p.short_description || '' },
     price: p.price, size: p.size_label, image: p.primary_image, variants: p.variants || [],
     families: String(p.family_slugs || '').split(',').filter(Boolean), notes: [],
   }));
@@ -102,14 +106,22 @@ async function catalog() {
   return items;
 }
 const productView = (p) => p && ({
-  id: p.id, slug: p.slug, name: p.name, name_ar: p.name_ar, category: p.category,
+  id: p.id, slug: p.slug, name: p.name, name_ar: p.name_ar, category: p.category, line: p.line,
   price: p.price, size: p.size, image: p.image, variants: p.variants,
 });
-async function ritualDiscount() {
-  const [row] = await db.query("SELECT `value` FROM system_settings WHERE `key` = 'atelier_ritual_discount'");
-  const n = parseFloat(row?.value);
-  return Number.isFinite(n) ? Math.min(50, Math.max(0, n)) : 0;
+
+/** The set as saved with the creation: what the team hands over, even if the catalog changes later. */
+function snapshotOf({ samples, finish }) {
+  return {
+    samples: samples.map((s) => ({ product: productView(s.product), match: s.match, why: s.why })),
+    finish: finish ? { kind: finish.kind, title: finish.title, how: finish.how, product: productView(finish.product), why: finish.why } : null,
+  };
 }
+/** Refresh a saved product with today's price, picture and sizes when it is still in the catalog. */
+const refresh = (saved, items) => {
+  const now = items.find((p) => p.id === saved?.id);
+  return now ? productView(now) : saved;
+};
 
 const newCode = () => {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
@@ -149,6 +161,7 @@ class AtelierService {
     if (!a.mood.length || !a.place || !a.occasion) throw err('Please answer every question');
     const seed = crypto.randomBytes(4).readUInt32BE(0);
     const formula = compose(a, seed);
+    formula.set = snapshotOf(sampleSet(a, await catalog(), ATELIER_SAMPLE_COUNT));
     const label = String(label_name || '').replace(/[<>]/g, '').trim().slice(0, 40) || null;
     for (let i = 0; i < 4; i++) {
       const code = newCode();
@@ -170,27 +183,18 @@ class AtelierService {
     const [row] = await db.query('SELECT * FROM atelier_creations WHERE code = ? AND status <> ?', [String(code).toUpperCase(), 'archived']);
     if (!row) throw err('Creation not found', 404);
     const view = publicView(row);
-    const r = ritual(parse(row.answers), await catalog(), view.formula.name);
-    const discount = r.steps.length >= 2 ? await ritualDiscount() : 0;
+    const answers = parse(row.answers);
+    const items = await catalog();
+    // Creations made before the sample set (Crown Ritual era) get one built now
+    const set = view.formula.set || snapshotOf(sampleSet(answers, items, ATELIER_SAMPLE_COUNT));
+    const { set: _omit, ...formula } = view.formula;
     return {
       ...view,
-      story: r.story,
-      ritual: r.steps.map((st) => ({ ...st, product: productView(st.product) })),
-      matches: r.matches.map((m) => ({ ...m, product: productView(m.product) })),
-      discovery: productView(r.discovery),
-      discount,
+      formula,
+      story: setStory(answers, view.formula.name),
+      samples: set.samples.map((s) => ({ ...s, product: refresh(s.product, items) })),
+      finish: set.finish ? { ...set.finish, product: refresh(set.finish.product, items) } : null,
     };
-  }
-
-  /** For checkout: the products of this creation's ritual and its discount (null when it has no ritual). */
-  async ritualForOrder(code) {
-    if (!/^AL-[A-Z0-9]{5}$/i.test(String(code || ''))) return null;
-    await ensureSchema();
-    const [row] = await db.query('SELECT code, answers, formula FROM atelier_creations WHERE code = ? AND status <> ?', [String(code).toUpperCase(), 'archived']);
-    if (!row) return null;
-    const r = ritual(parse(row.answers), await catalog(), parse(row.formula).name);
-    if (r.steps.length < 2) return null;
-    return { code: row.code, ids: r.steps.map((st) => st.product.id), discount: await ritualDiscount() };
   }
 
   async reserve(code, { name, phone, email, size }) {
