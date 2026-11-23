@@ -10,6 +10,11 @@
  * The column is added on first use, so no manual migration is needed.
  */
 const db = require('../config/db');
+const { ATELIER_SAMPLE_KINDS } = require('../../../shared/atelier-constants.cjs');
+
+// Free Atelier samples (2ml vials, bakhoor and ma'attar pieces) come from the sample stock, never the shop's
+const SAMPLE_SIZES = new Set(Object.values(ATELIER_SAMPLE_KINDS).map((k) => k.size));
+const isSampleLine = (sizeName) => SAMPLE_SIZES.has(String(sizeName || '').trim());
 
 let ready = null;
 function ensureVariantStockSchema() {
@@ -46,6 +51,7 @@ function stockColumn(row, sizeName) {
  * With check = true a removal fails when there is not enough stock (message built by onShort).
  */
 async function adjustLine(conn, { productId, countryId, sizeName, delta, check = false, onShort }) {
+  if (isSampleLine(sizeName)) return;
   const [rows] = await conn.execute(
     `SELECT stock_quantity, stock_10ml FROM product_country_pricing WHERE product_id = ? AND country_id = ? FOR UPDATE`,
     [productId, countryId]
@@ -82,4 +88,4 @@ function anyInStock(row) {
   return parseFloat(row.price_10ml) > 0 && hasOwn10mlStock(row) && (parseInt(row.stock_10ml, 10) || 0) > 0;
 }
 
-module.exports = { ensureVariantStockSchema, is10ml, availableFor, stockColumn, adjustLine, buildVariants, anyInStock };
+module.exports = { ensureVariantStockSchema, is10ml, isSampleLine, availableFor, stockColumn, adjustLine, buildVariants, anyInStock };

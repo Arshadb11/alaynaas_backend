@@ -2,9 +2,12 @@
  * AtelierService: the scent game (storefront /atelier), played online and at events, and its leads
  * (Admin > Storefront > Atelier).
  *
- * Flow: play (anonymous, stored with a code) → the engine picks four perfume samples and one bakhoor
- * or oud ma'attar, saved with the creation → claim (name + WhatsApp, becomes a lead) → the team hands
- * the samples over at the stand, or contacts the guest (statuses in shared/atelier-constants).
+ * Flow: play (anonymous, stored with a code) → the engine picks six samples (2ml perfume vials,
+ * bakhoor pieces, oud ma'attar pieces: any mix, from the answers), saved with the creation → then either
+ *   online: the guest orders the samples free and pays only delivery (one set per code, and per phone
+ *           number within ATELIER_SAMPLES_PER_PHONE_DAYS), or buys full sizes / 10ml as usual;
+ *   events: the guest claims with name + WhatsApp and the team hands the samples over at the stand.
+ * Statuses live in shared/atelier-constants.
  * The table and settings are created on first use, so no manual migration is needed.
  */
 const crypto = require('crypto');
@@ -12,12 +15,16 @@ const db = require('../config/db');
 const redisClient = require('../config/redis');
 const loggerService = require('./logger.service');
 const { compose, OPTIONS, sampleSet, setStory } = require('./atelier.engine');
-const { ATELIER_STATUSES: STATUSES, ATELIER_SAMPLE_COUNT } = require('../../../shared/atelier-constants.cjs');
+const {
+  ATELIER_STATUSES: STATUSES, ATELIER_SAMPLE_COUNT, ATELIER_SAMPLE_KINDS, ATELIER_SAMPLES_PER_PHONE_DAYS,
+} = require('../../../shared/atelier-constants.cjs');
 
 const err = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const SIZES = ['30', '50', '100'];
-const GIFT_EN = 'Leave your name and WhatsApp to claim your four samples and your finishing touch. At our stand we hand them to you right away; online, we message you to arrange them.';
-const GIFT_AR = 'اترك اسمك ورقم واتساب لتحصل على عيناتك الأربع ولمستك الأخيرة. في جناحنا نسلّمها لك فورًا، وعبر الموقع نراسلك لترتيبها.';
+const GIFT_EN = 'Your six samples are free. Order them and you only pay for delivery.';
+const GIFT_AR = 'عيناتك الست مجانية. اطلبها وادفع رسوم التوصيل فقط.';
+const FOUR_GIFT_EN = 'Leave your name and WhatsApp to claim your four samples and your finishing touch. At our stand we hand them to you right away; online, we message you to arrange them.';
+const FOUR_GIFT_AR = 'اترك اسمك ورقم واتساب لتحصل على عيناتك الأربع ولمستك الأخيرة. في جناحنا نسلّمها لك فورًا، وعبر الموقع نراسلك لترتيبها.';
 const RITUAL_GIFT_EN = 'Order your whole ritual and we add complimentary 2ml samples to your parcel.';
 const RITUAL_GIFT_AR = 'اطلب طقسك كاملًا ونضيف إلى طلبك عينات مجانية بحجم 2 مل.';
 
@@ -26,13 +33,13 @@ const SETTINGS = [
   ['atelier_price_30', '', 'string', 'Atelier price for 30ml (AED, empty hides the size)'],
   ['atelier_price_50', '', 'string', 'Atelier price for 50ml (AED, empty hides the size)'],
   ['atelier_price_100', '', 'string', 'Atelier price for 100ml (AED, empty hides the size)'],
-  ['atelier_gift_en', GIFT_EN, 'string', 'Atelier: how guests claim their samples (English)'],
-  ['atelier_gift_ar', GIFT_AR, 'string', 'Atelier: how guests claim their samples (Arabic)'],
+  ['atelier_gift_en', GIFT_EN, 'string', 'Atelier: the free samples offer (English)'],
+  ['atelier_gift_ar', GIFT_AR, 'string', 'Atelier: the free samples offer (Arabic)'],
 ];
-// Earlier offer texts (custom formula, then the Crown Ritual) move to the sample-set text unless the team edited them
+// Earlier offer texts (custom formula, Crown Ritual, four samples) move to the current text unless the team edited them
 const OLD_GIFT = {
-  atelier_gift_en: [['Reserve your formula and receive a complimentary discovery set of four 2ml fragrances.', RITUAL_GIFT_EN], GIFT_EN],
-  atelier_gift_ar: [['احجز تركيبتك واحصل مجانًا على مجموعة استكشاف من أربعة عطور بحجم 2 مل.', RITUAL_GIFT_AR], GIFT_AR],
+  atelier_gift_en: [['Reserve your formula and receive a complimentary discovery set of four 2ml fragrances.', RITUAL_GIFT_EN, FOUR_GIFT_EN], GIFT_EN],
+  atelier_gift_ar: [['احجز تركيبتك واحصل مجانًا على مجموعة استكشاف من أربعة عطور بحجم 2 مل.', RITUAL_GIFT_AR, FOUR_GIFT_AR], GIFT_AR],
 };
 
 let ready = null;
@@ -61,6 +68,9 @@ function ensureSchema() {
           INDEX idx_atelier_status (status, created_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
+      // The order that took this creation's free samples (one set per creation)
+      const col = await db.query("SHOW COLUMNS FROM atelier_creations LIKE 'samples_order_id'");
+      if (!col.length) await db.query('ALTER TABLE atelier_creations ADD COLUMN samples_order_id INT NULL DEFAULT NULL');
       for (const [key, value, type, description] of SETTINGS) {
         await db.query(
           'INSERT IGNORE INTO system_settings (`group`, `key`, `value`, `type`, `is_public`, `description`) VALUES (?, ?, ?, ?, 1, ?)',
@@ -110,13 +120,15 @@ const productView = (p) => p && ({
   price: p.price, size: p.size, image: p.image, variants: p.variants,
 });
 
-/** The set as saved with the creation: what the team hands over, even if the catalog changes later. */
-function snapshotOf({ samples, finish }) {
+/** The set as saved with the creation: what the team sends or hands over, even if the catalog changes later. */
+const SET_VERSION = 2; // 2 = six samples of any kind (1 = four perfumes + a finish)
+function snapshotOf({ samples }) {
   return {
-    samples: samples.map((s) => ({ product: productView(s.product), match: s.match, why: s.why })),
-    finish: finish ? { kind: finish.kind, title: finish.title, how: finish.how, product: productView(finish.product), why: finish.why } : null,
+    v: SET_VERSION,
+    samples: samples.map((s) => ({ kind: s.kind, product: productView(s.product), match: s.match, why: s.why, how: s.how })),
   };
 }
+const formatOf = (kind) => ATELIER_SAMPLE_KINDS[kind] || ATELIER_SAMPLE_KINDS.vial;
 /** Refresh a saved product with today's price, picture and sizes when it is still in the catalog. */
 const refresh = (saved, items) => {
   const now = items.find((p) => p.id === saved?.id);
@@ -151,6 +163,7 @@ const publicView = (row) => ({
   formula: parse(row.formula),
   label_name: row.label_name || '',
   reserved: row.status !== 'created',
+  samples_ordered: Boolean(row.samples_order_id),
   created_at: row.created_at,
 });
 
@@ -185,16 +198,63 @@ class AtelierService {
     const view = publicView(row);
     const answers = parse(row.answers);
     const items = await catalog();
-    // Creations made before the sample set (Crown Ritual era) get one built now
-    const set = view.formula.set || snapshotOf(sampleSet(answers, items, ATELIER_SAMPLE_COUNT));
+    const set = await this._set(row, items);
     const { set: _omit, ...formula } = view.formula;
     return {
       ...view,
       formula,
       story: setStory(answers, view.formula.name),
-      samples: set.samples.map((s) => ({ ...s, product: refresh(s.product, items) })),
-      finish: set.finish ? { ...set.finish, product: refresh(set.finish.product, items) } : null,
+      samples: set.samples.map((s) => ({ ...s, format: { en: formatOf(s.kind).en, ar: formatOf(s.kind).ar }, product: refresh(s.product, items) })),
     };
+  }
+
+  /** The creation's saved set; older creations (other set versions) get today's six-sample set, saved for next time. */
+  async _set(row, items) {
+    const formula = parse(row.formula);
+    if (formula.set?.v === SET_VERSION) return formula.set;
+    formula.set = snapshotOf(sampleSet(parse(row.answers), items || await catalog(), ATELIER_SAMPLE_COUNT));
+    await db.query('UPDATE atelier_creations SET formula = ? WHERE id = ?', [JSON.stringify(formula), row.id]);
+    return formula.set;
+  }
+
+  /**
+   * For checkout: the free sample lines of a creation, after checking it can still be ordered.
+   * @returns {{ id, code, lines: [{ product_id, product_name, product_name_ar, size_name, image_url }] }}
+   */
+  async samplesForOrder(code, phone) {
+    await ensureSchema();
+    const [row] = await db.query('SELECT * FROM atelier_creations WHERE code = ?', [String(code || '').toUpperCase()]);
+    if (!row || row.status === 'archived') throw err('These samples are no longer available. Play the Atelier again to get a new set.');
+    if (row.samples_order_id) throw err('The free samples of this result were already ordered.');
+    const digits = String(phone || '').replace(/\D/g, '').slice(-9);
+    if (digits.length >= 7) {
+      const recent = await db.query(
+        `SELECT o.customer_phone FROM atelier_creations a JOIN orders o ON o.id = a.samples_order_id
+         WHERE o.status <> 'cancelled' AND o.created_at > NOW() - INTERVAL ${Number(ATELIER_SAMPLES_PER_PHONE_DAYS)} DAY`
+      );
+      if (recent.some((o) => String(o.customer_phone || '').replace(/\D/g, '').slice(-9) === digits)) {
+        throw err(`Free samples are limited to one set per phone number every ${ATELIER_SAMPLES_PER_PHONE_DAYS} days.`);
+      }
+    }
+    const set = await this._set(row);
+    const lines = set.samples.map((s) => ({
+      product_id: s.product.id,
+      product_name: s.product.name,
+      product_name_ar: s.product.name_ar || s.product.name,
+      size_name: formatOf(s.kind).size,
+      image_url: s.product.image || null,
+    }));
+    if (!lines.length) throw err('These samples are no longer available. Play the Atelier again to get a new set.');
+    return { id: row.id, code: row.code, lines };
+  }
+
+  /** After the order is saved: link it to the creation, which now counts as ordered. */
+  async markSamplesOrdered(id, orderId, orderNumber) {
+    await db.query(
+      `UPDATE atelier_creations SET samples_order_id = ?, status = IF(status IN ('created', 'reserved', 'contacted'), 'ordered', status),
+         admin_note = CONCAT_WS(' · ', NULLIF(admin_note, ''), ?) WHERE id = ?`,
+      [orderId, `Free samples: order ${orderNumber}`, id]
+    );
   }
 
   async reserve(code, { name, phone, email, size }) {

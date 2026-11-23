@@ -76,10 +76,12 @@ const createOrderBodySchema = Joi.object({
       variant: Joi.string().trim().max(50).allow(null, '').optional(), // e.g. '10ml' — price resolved server-side
       variant_key: Joi.string().trim().max(50).allow(null, '').optional(),
     })
-  ).min(1).required(),
+  ).min(0).required(),
   totals: Joi.object().optional(), // Recalculated server-side from DB
   atelier_code: Joi.string().trim().allow('', null).optional(), // ignored: sent by carts from the retired Crown Ritual
-});
+  // The free Atelier sample set of this result code (lines are rebuilt server-side; only delivery is charged)
+  atelier_samples: Joi.string().trim().pattern(/^AL-[A-Z0-9]{5}$/i).allow('', null).optional(),
+}).custom((value, helpers) => (value.items.length || value.atelier_samples ? value : helpers.message('Your bag is empty')));
 
 const checkoutLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minute window

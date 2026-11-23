@@ -557,7 +557,14 @@ class StoreService {
       payment_method,
       notes = '',
       items = [],
+      atelier_samples,
     } = orderData;
+
+    // Free Atelier samples: validated before anything is written (one set per result code and per phone)
+    const sampleSet = atelier_samples
+      ? await require('./atelier.service').samplesForOrder(atelier_samples, customer.phone)
+      : null;
+    if (!items.length && !sampleSet) throw Object.assign(new Error('Your bag is empty'), { statusCode: 400 });
 
     // 1. Resolve country
     const targetCountryCode = (country_code || 'AE').toUpperCase();
@@ -711,7 +718,8 @@ class StoreService {
       const taxableBase = Math.max(0, subtotal - discountAmount);
       const taxAmount = parseFloat(((taxableBase * taxPercentage) / 100).toFixed(3));
       const totalAmount = parseFloat((taxableBase + taxAmount + shippingFee).toFixed(3));
-      const orderNotes = notes ? notes.trim() || null : null;
+      const sampleNote = sampleSet ? `[Atelier ${sampleSet.code}: ${sampleSet.lines.length} free samples, pack from the sample stock]` : '';
+      const orderNotes = [sampleNote, notes ? notes.trim() : ''].filter(Boolean).join(' ') || null;
 
       // 6. Payment method and status
       const chosenPayment = (payment_method || payment || 'cod').toLowerCase();
@@ -804,6 +812,18 @@ class StoreService {
         await adjustLine(conn, { productId: item.product_id, countryId, sizeName: item.size_name, delta: -item.quantity });
       }
 
+      // 8b. Free Atelier samples: free lines from the sample stock (shop stock untouched)
+      for (const line of sampleSet?.lines || []) {
+        await conn.execute(
+          `INSERT INTO order_items (
+            order_id, product_id, product_name, product_name_ar, sku,
+            size_name, image_url, unit_price, cost_price, quantity,
+            line_total, is_bundle, bundle_items_snapshot
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 1, 0, 0, NULL)`,
+          [orderId, line.product_id, line.product_name, line.product_name_ar, `ALY-${line.product_id}-SAMPLE`, line.size_name, line.image_url]
+        );
+      }
+
       // 9. Initial order status history
       await conn.execute(
         `INSERT INTO order_status_history (
@@ -814,6 +834,10 @@ class StoreService {
 
       // 10. Commit transaction
       await conn.commit();
+
+      if (sampleSet) {
+        await require('./atelier.service').markSamplesOrdered(sampleSet.id, orderId, orderNumber).catch(() => {});
+      }
 
       // Log storefront audit event
       await loggerService.logAction({

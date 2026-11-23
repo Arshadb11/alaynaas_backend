@@ -2,9 +2,12 @@
  * Atelier presentation config (Admin > Storefront > Atelier).
  * Status keys come from @shared/atelier-constants; labels and badge colours live here.
  */
-import { ATELIER_STATUSES, ATELIER_SAMPLE_COUNT } from '@shared/atelier-constants';
+import { ATELIER_STATUSES, ATELIER_SAMPLE_COUNT, ATELIER_SAMPLE_KINDS, ATELIER_SAMPLES_PER_PHONE_DAYS } from '@shared/atelier-constants';
 
-export { ATELIER_STATUSES, ATELIER_SAMPLE_COUNT };
+export { ATELIER_STATUSES, ATELIER_SAMPLE_COUNT, ATELIER_SAMPLE_KINDS, ATELIER_SAMPLES_PER_PHONE_DAYS };
+
+/** "2ml vial", "1 piece of bakhoor"… for a sample kind (perfume vial when unknown). */
+export const getSampleFormat = (kind) => (ATELIER_SAMPLE_KINDS[kind] || ATELIER_SAMPLE_KINDS.vial).en;
 
 export const ATELIER_STATUS_CONFIG = {
   created: { label: 'Played', className: 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300' },

@@ -386,6 +386,7 @@ function productTags(p) {
     NOTE_TAGS.forEach(([rx, map]) => { if (rx.test(name)) add(map, f); });
   }
   (p.families || []).forEach((slug, i) => FAMILY_TAGS.forEach(([rx, map]) => { if (rx.test(slug)) add(map, i === 0 ? 2.5 : 1.5); }));
+  if (p.extra_tags) add(p.extra_tags, 1); // e.g. what a bakhoor smells of, from its category
   return v;
 }
 
@@ -404,65 +405,67 @@ const whyText = (why) => {
   return { en: 'Chosen to round out your set.', ar: 'اخترناه ليكمل مجموعتك.' };
 };
 
-/* ═══════════════ The sample set: the event game's result ═══════════════
- * Four perfumes to sample (Perfumes category only: never oils, exclusives or discovery sets)
- * and one way to finish: a bakhoor tab or an oud ma'attar, whichever suits the answers better.
+/* ═══════════════ The sample set: the game's result ═══════════════
+ * Six samples chosen purely from the answers, out of one pool:
+ *   perfumes (Perfumes category, never oils, exclusives or discovery sets) as a 2ml vial,
+ *   bakhoor as one piece, oud ma'attar as two pieces.
+ * There is no fixed mix: six perfumes, or perfumes with bakhoor and ma'attar, whatever fits best.
  */
-const FINISH = {
-  bakhoor: {
-    title: { en: 'Bakhoor tab', ar: 'قرص البخور' },
-    how: { en: 'Light the tab on a burner and let the smoke pass through your clothes, your hair and your majlis.', ar: 'أشعل القرص في المبخرة ودع دخانه يعطّر ثيابك وشعرك ومجلسك.' },
-  },
-  maattar: {
-    title: { en: "Oud ma'attar", ar: 'معطّر العود' },
-    how: { en: 'Mist it over your clothes, cushions and the room for a soft trail of oud without smoke.', ar: 'رشّه على ثيابك والوسائد والغرفة لأثر عود ناعم بلا دخان.' },
-  },
+const SAMPLE_HOW = {
+  vial: { en: 'Spray once on the wrist, wait a minute and smell it again: perfume opens slowly on skin.', ar: 'رشّة واحدة على المعصم، انتظر دقيقة ثم شمّه من جديد: العطر يتفتح على البشرة ببطء.' },
+  bakhoor: { en: 'Light it on a burner and let the smoke pass through your clothes, your hair and your majlis.', ar: 'أشعله في المبخرة ودع دخانه يعطّر ثيابك وشعرك ومجلسك.' },
+  maattar: { en: 'Mist it over clothes, cushions and the room for a soft trail of oud without smoke.', ar: 'رشّه على الثياب والوسائد والغرفة لأثر عود ناعم بلا دخان.' },
 };
-const finishKind = (slug = '') => (/ma-?attar/.test(String(slug).toLowerCase()) ? 'maattar' : 'bakhoor');
+// Bakhoor and ma'attar often carry few notes: their category says what they smell of
+const KIND_TAGS = {
+  bakhoor: { incense: 3, smoky: 2, oud: 1.5, amber: 1 },
+  maattar: { oud: 2.5, woody: 1, musk: 1, fresh: 0.5 },
+};
+const sampleKind = (p) => {
+  const role = ROLE(p.category_slug);
+  if (role === 'signature') return /\b(oil|dehn|dhn|attar|mukhallat)\b/i.test(`${p.name} ${p.slug}`) ? null : 'vial';
+  if (role === 'finish') return /ma-?attar/.test(String(p.category_slug).toLowerCase()) ? 'maattar' : 'bakhoor';
+  return null; // oils, exclusives, discovery sets: never sampled
+};
 const familyOf = (p) => (p.families || [])[0] || 'other';
 
 /**
  * @param a        cleaned answers
- * @param products in-stock catalog [{ id, category_slug, families: [slug], notes: [{ name, level }], ... }]
- * @param count    how many perfume samples (4)
- * @returns { samples: [{ product, match, why }], finish: { kind, title, how, product, why } | null }
+ * @param products in-stock catalog [{ id, slug, name, category_slug, families: [slug], notes: [{ name, level }], ... }]
+ * @param count    how many samples (6)
+ * @returns { samples: [{ kind: 'vial'|'bakhoor'|'maattar', product, match, why, how }] }
  */
-function sampleSet(a, products, count = 4) {
+function sampleSet(a, products, count = 6) {
   const tw = profileOf(a);
-  const scored = products.map((p) => ({ p, role: ROLE(p.category_slug), ...fit(tw, p) }));
-  // Perfumes only: a safety net also keeps out anything named as an oil, even if filed under a perfume category
-  const perfumes = scored.filter((x) => x.role === 'signature' && !/\b(oil|dehn|dhn|attar|mukhallat)\b/i.test(`${x.p.name} ${x.p.slug}`));
-  const hi = perfumes.length ? Math.max(...perfumes.map((x) => x.score)) : 1;
-  const lo = perfumes.length ? Math.min(...perfumes.map((x) => x.score)) : 0;
+  const pool0 = products.map((p) => {
+    const kind = sampleKind(p);
+    if (!kind) return null;
+    // Bakhoor and ma'attar add their category's character to their notes, scored on the same scale as perfumes
+    const f = fit(tw, KIND_TAGS[kind] ? { ...p, extra_tags: KIND_TAGS[kind] } : p);
+    return { p, kind, score: f.score, why: f.why };
+  }).filter(Boolean);
+
+  const hi = pool0.length ? Math.max(...pool0.map((x) => x.score)) : 1;
+  const lo = pool0.length ? Math.min(...pool0.map((x) => x.score)) : 0;
   // Spread between 72% and 98% so every sample feels chosen, with the best clearly on top
   const pct = (s) => Math.round(72 + 26 * ((s - lo) / (hi - lo || 1)));
 
-  // Best first, but a family already in the set counts a little less, so the four samples differ
+  // Best first, but a family already in the set counts a little less, so the samples differ
   const samples = [];
   const used = {};
-  const step = (hi - lo || 1) * 0.15;
-  let pool = [...perfumes];
+  const step = (hi - lo || 1) * 0.12;
+  let pool = [...pool0];
   while (samples.length < count && pool.length) {
     const best = pool.reduce((b, x) => {
       const eff = x.score - step * (used[familyOf(x.p)] || 0);
       return !b || eff > b.eff ? { x, eff } : b;
     }, null).x;
-    samples.push({ product: best.p, match: pct(best.score), why: whyText(best.why) });
+    samples.push({ kind: best.kind, product: best.p, match: pct(best.score), why: whyText(best.why), how: SAMPLE_HOW[best.kind] });
     used[familyOf(best.p)] = (used[familyOf(best.p)] || 0) + 1;
     pool = pool.filter((x) => x !== best);
   }
   samples.sort((x, y) => y.match - x.match);
-
-  // Bakhoor suits lovers of smoke and incense; the ma'attar suits those who avoid smoke or want it fresh
-  const smoke = (tw.smoky || 0) + (tw.incense || 0) + (tw.oud || 0) * 0.5;
-  const soft = (tw.fresh || 0) + (tw.musk || 0) + (tw.floral || 0) * 0.5 - (tw.smoky || 0);
-  const finishes = scored.filter((x) => x.role === 'finish').map((x) => {
-    const kind = finishKind(x.p.category_slug);
-    return { ...x, kind, total: x.score + (kind === 'bakhoor' ? smoke : soft) * 0.35 };
-  }).sort((x, y) => y.total - x.total);
-  const f = finishes[0];
-  const finish = f ? { kind: f.kind, title: FINISH[f.kind].title, how: FINISH[f.kind].how, product: f.p, why: whyText(f.why) } : null;
-  return { samples, finish };
+  return { samples };
 }
 
 /** The intro line of a set, in the guest's words. */
@@ -472,8 +475,8 @@ function setStory(a, name) {
   const who = WHO_TEXT[a.who] || WHO_TEXT.self;
   const occ = OCCASION_LINE[a.occasion] || OCCASION_LINE.special;
   return {
-    en: `${name.en} is the scent profile we read for ${who[0]}, ${PLACE_LINE[place][0]}. These four perfumes ${MOOD_LINE[mood][0]}, each in its own way, ${occ[0]}. Try them one by one and keep the one that feels like you.`,
-    ar: `«${name.ar}» هو الملف العطري الذي قرأناه ${who[1]}، ${PLACE_LINE[place][1]}. هذه العطور الأربعة ${MOOD_LINE[mood][1]}، كلٌّ على طريقته، ${occ[1]}. جرّبها واحدًا تلو الآخر واحتفظ بالذي يشبهك.`,
+    en: `${name.en} is the scent profile we read for ${who[0]}, ${PLACE_LINE[place][0]}. These six samples ${MOOD_LINE[mood][0]}, each in its own way, ${occ[0]}. Try them one by one and keep the one that feels like you.`,
+    ar: `«${name.ar}» هو الملف العطري الذي قرأناه ${who[1]}، ${PLACE_LINE[place][1]}. هذه العينات الست ${MOOD_LINE[mood][1]}، كلٌّ على طريقتها، ${occ[1]}. جرّبها واحدة تلو الأخرى واحتفظ بالتي تشبهك.`,
   };
 }
 

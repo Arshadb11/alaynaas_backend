@@ -4,15 +4,18 @@ import { toast } from '../ui/Toast';
 import { usePermission } from '../../hooks/usePermission';
 import { useBranding } from '../../context/BrandingContext';
 import { STOREFRONT_ORIGIN } from '../../config/env';
-import { ATELIER_STATUS_CONFIG, ATELIER_ANSWER_LABELS, ATELIER_SAMPLE_COUNT } from '../../config/atelierConfig';
+import {
+  ATELIER_STATUS_CONFIG, ATELIER_ANSWER_LABELS, ATELIER_SAMPLE_COUNT, ATELIER_SAMPLES_PER_PHONE_DAYS, getSampleFormat,
+} from '../../config/atelierConfig';
 import AtelierStatusBadge from './AtelierStatusBadge';
 import { HiOutlineSave, HiOutlineTrash, HiOutlineSparkles, HiOutlineExternalLink, HiOutlineSearch, HiOutlineGift } from 'react-icons/hi';
 
 /**
  * ATELIER MANAGER (Storefront sub-module)
  * The Atelier (/atelier) is a short scent game for the website and for events: guests answer six
- * questions and receive four perfume samples and one bakhoor or oud ma'attar from the shop.
- * They claim the set with name + WhatsApp; each claim is a lead below with the exact items to hand over.
+ * questions and receive six samples (2ml perfume vials, bakhoor or oud ma'attar pieces, from the answers).
+ * Online they order the samples free and pay delivery; at events they claim with name + WhatsApp.
+ * Each guest is listed below with the exact samples to send or hand over.
  */
 
 const KEYS = ['atelier_enabled', 'atelier_gift_en', 'atelier_gift_ar'];
@@ -65,9 +68,11 @@ function Settings({ canUpdate }) {
           <p className="text-xs text-surface-500">
             Guests play at{' '}
             <a className="text-primary-600 hover:underline" href={`${STOREFRONT_ORIGIN}/atelier`} target="_blank" rel="noreferrer">{STOREFRONT_ORIGIN.replace(/^https?:\/\//, '')}/atelier</a>{' '}
-            on their phone or on your stand's tablet. Six quick questions pick {ATELIER_SAMPLE_COUNT} perfume samples (Perfumes category only)
-            and one bakhoor tab or oud ma&apos;attar (Bakhoor and Oud Ma&apos;attar categories). Products are matched by their notes and
-            fragrance families, so keep those filled in. Each set is saved when it is made, so the list below shows exactly what to hand over.
+            on their phone or on your stand's tablet. Six quick questions pick {ATELIER_SAMPLE_COUNT} samples, any mix that fits the answers:
+            2ml vials from the Perfumes category, 1 piece from Bakhoor, 2 pieces from Oud Ma&apos;attar (never oils, exclusives or discovery sets).
+            Online, guests order the samples free and pay only delivery (one set per result, and per phone number every {ATELIER_SAMPLES_PER_PHONE_DAYS} days);
+            the order arrives in Orders with 0-priced sample lines that never touch shop stock. Open <span className="font-mono">/atelier?event=1</span> on
+            your stand&apos;s tablet to let guests claim with name + WhatsApp instead. Products are matched by their notes and families, so keep those filled in.
           </p>
         </div>
         {canUpdate && (
@@ -80,10 +85,10 @@ function Settings({ canUpdate }) {
         <input type="checkbox" disabled={!canUpdate} checked={Boolean(v.atelier_enabled)} onChange={set('atelier_enabled')} /> Atelier page is live on the website
       </label>
       <div className="grid grid-cols-1 gap-3">
-        <Field label="How guests claim their samples (English)" hint="Shown above the claim form on the result. Leave empty to hide.">
+        <Field label="Free samples offer (English)" hint="Shown on the free samples option of the result. Leave empty to hide.">
           <input className={inputCls} disabled={!canUpdate} value={v.atelier_gift_en} onChange={set('atelier_gift_en')} />
         </Field>
-        <Field label="How guests claim their samples (Arabic)">
+        <Field label="Free samples offer (Arabic)">
           <input className={`${inputCls} font-arabic`} dir="rtl" disabled={!canUpdate} value={v.atelier_gift_ar} onChange={set('atelier_gift_ar')} />
         </Field>
       </div>
@@ -100,25 +105,25 @@ function waLink(item) {
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 
-/** The saved set: four samples and the finish (older creations have none saved; their result page builds one). */
+/** Saved samples in hand-over order. Older sets (four perfumes + a finish) are listed the same way. */
+const samplesOf = (set) => [
+  ...(set?.samples || []).map((s) => ({ ...s, kind: s.kind || 'vial' })),
+  ...(set?.finish ? [{ ...set.finish, kind: set.finish.kind || 'bakhoor' }] : []),
+];
+
+/** The saved set: what to send or hand over (creations older than the game build theirs on the result page). */
 function SetList({ set }) {
-  if (!set?.samples?.length) return <p className="text-xs text-surface-500">Open the result page to see this creation&apos;s set.</p>;
+  const list = samplesOf(set);
+  if (!list.length) return <p className="text-xs text-surface-500">Open the result page to see this creation&apos;s set.</p>;
   return (
     <ol className="text-xs space-y-1">
-      {set.samples.map((s, i) => (
-        <li key={s.product?.id || i} className="flex items-baseline gap-2">
+      {list.map((s, i) => (
+        <li key={`${s.product?.id}-${i}`} className="flex items-baseline gap-2">
           <span className="font-mono text-surface-400 w-4">{i + 1}</span>
           <span className="font-medium text-surface-900 dark:text-surface-100">{s.product?.name}</span>
-          <span className="text-surface-500">{s.match}% match</span>
+          <span className="text-surface-500">{getSampleFormat(s.kind)}{s.match ? ` · ${s.match}%` : ''}</span>
         </li>
       ))}
-      {set.finish && (
-        <li className="flex items-baseline gap-2 pt-1 border-t border-surface-200 dark:border-surface-700">
-          <HiOutlineGift className="w-3.5 h-3.5 text-surface-400 self-center" />
-          <span className="font-medium text-surface-900 dark:text-surface-100">{set.finish.product?.name}</span>
-          <span className="text-surface-500">{set.finish.title?.en}</span>
-        </li>
-      )}
     </ol>
   );
 }
@@ -243,8 +248,8 @@ function Leads({ canUpdate }) {
                       {it.phone && <span className="font-normal text-surface-500"> · {it.phone}</span>}
                     </span>
                     <span className="block text-xs text-surface-500 truncate">
-                      {set?.samples?.length
-                        ? [...set.samples.map((s) => s.product?.name), set.finish?.product?.name].filter(Boolean).join(' · ')
+                      {samplesOf(set).length
+                        ? samplesOf(set).map((s) => s.product?.name).filter(Boolean).join(' · ')
                         : it.formula?.name?.en}
                     </span>
                   </span>
