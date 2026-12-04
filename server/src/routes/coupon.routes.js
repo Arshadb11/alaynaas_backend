@@ -25,10 +25,17 @@ const createSchema = Joi.object({
 }).or('percent_off', 'free_shipping');
 
 const updateSchema = Joi.object({
-  is_active: Joi.boolean().optional(),
+  code: Joi.string().trim().uppercase().pattern(/^[A-Z0-9-]{3,40}$/).optional(),
   description: Joi.string().trim().max(255).allow('', null).optional(),
+  percent_off: Joi.number().min(0).max(100).optional(),
+  product_id: Joi.number().integer().positive().allow(null).optional(),
+  max_units: Joi.number().integer().min(1).allow(null).optional(),
+  free_shipping: Joi.boolean().optional(),
   max_uses: Joi.number().integer().min(1).allow(null).optional(),
+  per_phone: Joi.number().integer().min(1).allow(null).optional(),
+  starts_at: Joi.date().allow(null, '').optional(),
   ends_at: Joi.date().allow(null, '').optional(),
+  is_active: Joi.boolean().optional(),
 }).min(1);
 
 router.use(auth());

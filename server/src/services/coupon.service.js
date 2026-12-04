@@ -195,9 +195,30 @@ class CouponService {
     const [row] = await db.query('SELECT id, code FROM coupons WHERE id = ?', [id]);
     if (!row) throw err('Coupon not found', 404);
     const fields = {};
+    if (data.code !== undefined) {
+      const code = normalize(data.code);
+      if (!/^[A-Z0-9-]{3,40}$/.test(code)) throw err('Codes use 3 to 40 letters, numbers or dashes');
+      if (code !== row.code) {
+        const [dup] = await db.query('SELECT id FROM coupons WHERE code = ? AND id <> ?', [code, id]);
+        if (dup) throw err(`The code ${code} already exists`, 409);
+        fields.code = code;
+      }
+    }
+    if (data.product_id !== undefined) {
+      if (data.product_id) {
+        const [p] = await db.query('SELECT id FROM products WHERE id = ? AND deleted_at IS NULL', [data.product_id]);
+        if (!p) throw err('That product does not exist');
+      }
+      fields.product_id = data.product_id || null;
+    }
     if (data.is_active !== undefined) fields.is_active = data.is_active ? 1 : 0;
     if (data.description !== undefined) fields.description = data.description || null;
+    if (data.percent_off !== undefined) fields.percent_off = Math.min(100, Math.max(0, Number(data.percent_off) || 0));
+    if (data.max_units !== undefined) fields.max_units = data.max_units || null;
+    if (data.free_shipping !== undefined) fields.free_shipping = data.free_shipping ? 1 : 0;
     if (data.max_uses !== undefined) fields.max_uses = data.max_uses || null;
+    if (data.per_phone !== undefined) fields.per_phone = data.per_phone || null;
+    if (data.starts_at !== undefined) fields.starts_at = data.starts_at || null;
     if (data.ends_at !== undefined) fields.ends_at = data.ends_at || null;
     if (!Object.keys(fields).length) return { success: true };
     await db.query(`UPDATE coupons SET ${Object.keys(fields).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...Object.values(fields), id]);

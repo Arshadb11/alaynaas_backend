@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../services/api';
 import { toast } from '../ui/Toast';
 import { usePermission } from '../../hooks/usePermission';
-import { HiOutlinePlus, HiOutlineTrash, HiOutlineTicket, HiOutlineClipboardCopy } from 'react-icons/hi';
+import { HiOutlinePlus, HiOutlineTrash, HiOutlineTicket, HiOutlineClipboardCopy, HiOutlinePencil } from 'react-icons/hi';
 
 /**
  * COUPONS MANAGER (Storefront sub-module)
@@ -36,8 +36,24 @@ function summary(c) {
   return parts.join(' + ') || 'No discount';
 }
 
-function NewCoupons({ products, onCreated }) {
-  const [v, setV] = useState(EMPTY);
+/** A saved coupon as form values (dates as YYYY-MM-DD in local time). */
+function toForm(c) {
+  const day = (d) => {
+    if (!d) return '';
+    const x = new Date(d);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  };
+  const str = (n) => (n == null ? '' : String(Number(n)));
+  return {
+    code: c.code, description: c.description || '', percent_off: str(c.percent_off), product_id: c.product_id ? String(c.product_id) : '',
+    max_units: str(c.max_units) || '1', free_shipping: Boolean(c.free_shipping), max_uses: str(c.max_uses), per_phone: str(c.per_phone),
+    ends_at: day(c.ends_at), count: '1',
+  };
+}
+
+/** Create form, or the edit form when `editing` is a saved coupon. */
+function CouponForm({ products, editing, onSaved, onCancel }) {
+  const [v, setV] = useState(() => (editing ? toForm(editing) : EMPTY));
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setV((s) => ({ ...s, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
 
@@ -45,7 +61,7 @@ function NewCoupons({ products, onCreated }) {
     e.preventDefault();
     const base = v.code.trim().toUpperCase();
     const count = Math.min(50, Math.max(1, parseInt(v.count, 10) || 1));
-    if (!/^[A-Z0-9-]{3,34}$/.test(base)) return toast.error('Code: 3 to 34 letters, numbers or dashes');
+    if (!/^[A-Z0-9-]{3,34}$/.test(base) && !(editing && /^[A-Z0-9-]{3,40}$/.test(base))) return toast.error('Code: 3 to 34 letters, numbers or dashes');
     const codes = count === 1 ? [base] : Array.from({ length: count }, () => `${base}-${suffix()}`);
     const body = {
       description: v.description.trim() || null,
@@ -59,12 +75,17 @@ function NewCoupons({ products, onCreated }) {
     };
     try {
       setSaving(true);
-      for (const code of codes) await api.post('/coupons', { ...body, code });
-      toast.success(count === 1 ? `Coupon ${codes[0]} created` : `${count} coupons created`);
-      setV(EMPTY);
-      onCreated();
+      if (editing) {
+        await api.put(`/coupons/${editing.id}`, { ...body, code: base });
+        toast.success(`Coupon ${base} saved`);
+      } else {
+        for (const code of codes) await api.post('/coupons', { ...body, code });
+        toast.success(count === 1 ? `Coupon ${codes[0]} created` : `${count} coupons created`);
+        setV(EMPTY);
+      }
+      onSaved();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to create coupon');
+      toast.error(err.response?.data?.error || (editing ? 'Failed to save coupon' : 'Failed to create coupon'));
     } finally {
       setSaving(false);
     }
@@ -72,17 +93,25 @@ function NewCoupons({ products, onCreated }) {
 
   return (
     <form className={cardCls} onSubmit={save}>
-      <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 mb-1">New coupon</h3>
+      <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 mb-1">{editing ? <>Edit coupon <span className="font-mono">{editing.code}</span></> : 'New coupon'}</h3>
       <p className="text-xs text-surface-500 mb-3">
-        Customers type the code at checkout. For a giveaway to several people, set &quot;How many codes&quot; above 1: each person gets their own single-use code.
+        {editing
+          ? <>Changes apply to the next orders; orders already placed keep their discount.{editing.uses > 0 && <> Used {editing.uses} {editing.uses === 1 ? 'time' : 'times'} so far.</>} If you change the code, the old code stops working.</>
+          : <>Customers type the code at checkout. For a giveaway to several people, set &quot;How many codes&quot; above 1: each person gets their own single-use code.</>}
       </p>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <Field label="Code" hint={Number(v.count) > 1 ? 'A random ending is added to each code' : undefined}>
           <input className={`${inputCls} font-mono uppercase`} required value={v.code} onChange={set('code')} placeholder="e.g. WELCOME10" />
         </Field>
-        <Field label="How many codes">
-          <input className={inputCls} type="number" min="1" max="50" value={v.count} onChange={set('count')} />
-        </Field>
+        {editing ? (
+          <Field label="Uses so far">
+            <input className={inputCls} disabled value={`${editing.uses}${editing.max_uses != null ? ` of ${editing.max_uses}` : ''}`} />
+          </Field>
+        ) : (
+          <Field label="How many codes">
+            <input className={inputCls} type="number" min="1" max="50" value={v.count} onChange={set('count')} />
+          </Field>
+        )}
         <Field label="Discount (%)">
           <input className={inputCls} type="number" min="0" max="100" step="0.01" value={v.percent_off} onChange={set('percent_off')} />
         </Field>
@@ -112,9 +141,12 @@ function NewCoupons({ products, onCreated }) {
         <label className="inline-flex items-center gap-2 text-sm text-surface-800 dark:text-surface-200">
           <input type="checkbox" checked={v.free_shipping} onChange={set('free_shipping')} /> Free delivery
         </label>
-        <button type="submit" disabled={saving} className="btn-primary inline-flex items-center gap-2 text-sm">
-          <HiOutlinePlus className="w-4 h-4" /> {saving ? 'Creating…' : 'Create'}
-        </button>
+        <div className="flex items-center gap-2">
+          {editing && <button type="button" onClick={onCancel} className="btn-secondary text-sm">Cancel</button>}
+          <button type="submit" disabled={saving} className="btn-primary inline-flex items-center gap-2 text-sm">
+            {editing ? <>{saving ? 'Saving…' : 'Save changes'}</> : <><HiOutlinePlus className="w-4 h-4" /> {saving ? 'Creating…' : 'Create'}</>}
+          </button>
+        </div>
       </div>
     </form>
   );
@@ -125,6 +157,9 @@ export default function CouponsManager() {
   const [rows, setRows] = useState([]);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null);
+  const formRef = useRef(null);
+  const edit = (c) => { setEditing(c); formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
   const load = useCallback(async () => {
     try {
@@ -155,7 +190,17 @@ export default function CouponsManager() {
 
   return (
     <div className="space-y-4">
-      {canUpdate && <NewCoupons products={products} onCreated={load} />}
+      {canUpdate && (
+        <div ref={formRef} className="scroll-mt-4">
+          <CouponForm
+            key={editing ? `edit-${editing.id}` : 'new'}
+            products={products}
+            editing={editing}
+            onSaved={() => { setEditing(null); load(); }}
+            onCancel={() => setEditing(null)}
+          />
+        </div>
+      )}
       <div className={cardCls}>
         <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 inline-flex items-center gap-2 mb-3"><HiOutlineTicket className="w-4 h-4" /> Coupons</h3>
         {loading ? <p className="text-sm text-surface-500">Loading…</p> : rows.length === 0 ? (
@@ -178,7 +223,7 @@ export default function CouponsManager() {
                   const usedUp = c.max_uses != null && c.uses >= c.max_uses;
                   const expired = c.ends_at && new Date(c.ends_at) < new Date();
                   return (
-                    <tr key={c.id} className="align-top">
+                    <tr key={c.id} className={`align-top ${editing?.id === c.id ? 'bg-primary-50/60 dark:bg-primary-900/10' : ''}`}>
                       <td className="py-2 pr-3">
                         <button type="button" onClick={() => copy(c.code)} className="inline-flex items-center gap-1 font-mono text-surface-900 dark:text-surface-100 hover:text-primary-600" title="Copy code">
                           {c.code} <HiOutlineClipboardCopy className="w-3.5 h-3.5 text-surface-400" />
@@ -199,6 +244,7 @@ export default function CouponsManager() {
                       <td className="py-2 text-right whitespace-nowrap">
                         {canUpdate && (
                           <>
+                            <button type="button" onClick={() => edit(c)} className="inline-flex items-center gap-1 text-primary-600 hover:underline mr-3"><HiOutlinePencil className="w-3.5 h-3.5" /> Edit</button>
                             <button type="button" onClick={() => toggle(c)} className="text-primary-600 hover:underline mr-3">{c.is_active ? 'Switch off' : 'Switch on'}</button>
                             <button type="button" onClick={() => remove(c)} className="inline-flex items-center gap-1 text-red-600 hover:underline"><HiOutlineTrash className="w-3.5 h-3.5" /> Delete</button>
                           </>
