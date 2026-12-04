@@ -15,6 +15,7 @@ import {
   HiOutlinePhotograph,
   HiOutlineDocumentText,
   HiOutlineSparkles,
+  HiOutlineTicket,
 } from 'react-icons/hi';
 import HeroSliderManager from '../components/storefront/HeroSliderManager';
 import HouseDisciplinesManager from '../components/storefront/HouseDisciplinesManager';
@@ -23,6 +24,7 @@ import JournalManager from '../components/storefront/JournalManager';
 import ContactManager from '../components/storefront/ContactManager';
 import AtelierManager from '../components/storefront/AtelierManager';
 import FaqManager from '../components/storefront/FaqManager';
+import CouponsManager from '../components/storefront/CouponsManager';
 import { STOREFRONT_PAGES } from '../config/storefrontPages';
 
 /**
@@ -258,6 +260,7 @@ const SECTIONS = [
   { id: 'journal', label: 'Journal', icon: HiOutlineDocumentText, component: JournalManager },
   { id: 'contact', label: 'Contact', icon: HiOutlineSpeakerphone, component: ContactManager },
   { id: 'atelier', label: 'Atelier', icon: HiOutlineSparkles, component: AtelierManager },
+  { id: 'coupons', label: 'Coupons', icon: HiOutlineTicket, component: CouponsManager },
   { id: 'faq', label: 'Product FAQ', icon: HiOutlineSpeakerphone, component: FaqManager },
   { id: 'pages', label: 'Pages', icon: HiOutlineDocumentText, component: PagesManager },
   { id: 'announcement', label: 'Announcement Bar', icon: HiOutlineSpeakerphone, component: AnnouncementBar },

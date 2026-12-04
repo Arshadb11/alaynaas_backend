@@ -414,12 +414,12 @@ const whyText = (why) => {
 const SAMPLE_HOW = {
   vial: { en: 'Spray once on the wrist, wait a minute and smell it again: perfume opens slowly on skin.', ar: 'رشّة واحدة على المعصم، انتظر دقيقة ثم شمّه من جديد: العطر يتفتح على البشرة ببطء.' },
   bakhoor: { en: 'Light it on a burner and let the smoke pass through your clothes, your hair and your majlis.', ar: 'أشعله في المبخرة ودع دخانه يعطّر ثيابك وشعرك ومجلسك.' },
-  maattar: { en: 'Mist it over clothes, cushions and the room for a soft trail of oud without smoke.', ar: 'رشّه على الثياب والوسائد والغرفة لأثر عود ناعم بلا دخان.' },
+  maattar: { en: 'Place a piece on a hot coal or an electric burner: the perfumed oud releases a slow, sweet smoke for your clothes and the room.', ar: 'ضع قطعة على جمرة أو مبخرة كهربائية: يطلق العود المعطّر دخانًا حلوًا هادئًا لثيابك وأرجاء الغرفة.' },
 };
 // Bakhoor and ma'attar often carry few notes: their category says what they smell of
 const KIND_TAGS = {
   bakhoor: { incense: 3, smoky: 2, oud: 1.5, amber: 1 },
-  maattar: { oud: 2.5, woody: 1, musk: 1, fresh: 0.5 },
+  maattar: { oud: 3, smoky: 1.5, sweet: 1, incense: 1 }, // oud ma'attar = perfumed agarwood chips, burned
 };
 const sampleKind = (p) => {
   const role = ROLE(p.category_slug);

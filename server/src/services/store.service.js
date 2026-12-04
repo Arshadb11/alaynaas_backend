@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const loggerService = require('./logger.service');
+const couponService = require('./coupon.service');
 // Size variants (main size + optional 10ml) with per-size stock
 const { buildVariants, anyInStock, availableFor, is10ml, adjustLine } = require('./variantStock');
 
@@ -558,7 +559,9 @@ class StoreService {
       notes = '',
       items = [],
       atelier_samples,
+      coupon_code,
     } = orderData;
+    if (coupon_code) await couponService.ensureSchema();
 
     // Free Atelier samples: validated before anything is written (one set per result code and per phone)
     const sampleSet = atelier_samples
@@ -711,15 +714,20 @@ class StoreService {
           if (r.key === 'shipping_free_over') SHIPPING_FREE_OVER = n;
         }
       } catch { /* keep defaults */ }
-      const shippingFee = subtotal >= SHIPPING_FREE_OVER ? 0.000 : DEFAULT_SHIPPING_FEE;
+      // Coupon: re-checked here with the coupon row locked, against the server-side prices
+      const applied = coupon_code
+        ? await couponService.evaluate(coupon_code, verifiedItems.map((i) => ({ product_id: i.product_id, unit_price: i.unit_price, quantity: i.quantity })), { phone: customer.phone, conn, lock: true })
+        : null;
+      const shippingFee = applied?.free_shipping || subtotal >= SHIPPING_FREE_OVER ? 0.000 : DEFAULT_SHIPPING_FEE;
 
-      const discountAmount = 0;
+      const discountAmount = Math.min(subtotal, applied?.discount || 0);
       const taxPercentage = parseFloat(country.tax_percentage) || 5.00;
       const taxableBase = Math.max(0, subtotal - discountAmount);
       const taxAmount = parseFloat(((taxableBase * taxPercentage) / 100).toFixed(3));
       const totalAmount = parseFloat((taxableBase + taxAmount + shippingFee).toFixed(3));
       const sampleNote = sampleSet ? `[Atelier ${sampleSet.code}: ${sampleSet.lines.length} free samples, pack from the sample stock]` : '';
-      const orderNotes = [sampleNote, notes ? notes.trim() : ''].filter(Boolean).join(' ') || null;
+      const couponNote = applied ? `[Coupon ${applied.coupon.code}: ${applied.label}]` : '';
+      const orderNotes = [couponNote, sampleNote, notes ? notes.trim() : ''].filter(Boolean).join(' ') || null;
 
       // 6. Payment method and status
       const chosenPayment = (payment_method || payment || 'cod').toLowerCase();
@@ -782,6 +790,7 @@ class StoreService {
       );
 
       const orderId = orderResult.insertId;
+      if (applied) await couponService.redeem(conn, { couponId: applied.coupon.id, orderId, phone: customer.phone, discount: discountAmount });
 
       // 8. Insert line items & deduct inventory atomically
       for (const item of verifiedItems) {

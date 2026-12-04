@@ -81,6 +81,7 @@ const createOrderBodySchema = Joi.object({
   atelier_code: Joi.string().trim().allow('', null).optional(), // ignored: sent by carts from the retired Crown Ritual
   // The free Atelier sample set of this result code (lines are rebuilt server-side; only delivery is charged)
   atelier_samples: Joi.string().trim().pattern(/^AL-[A-Z0-9]{5}$/i).allow('', null).optional(),
+  coupon_code: Joi.string().trim().max(40).allow('', null).optional(), // re-checked server-side in the order transaction
 }).custom((value, helpers) => (value.items.length || value.atelier_samples ? value : helpers.message('Your bag is empty')));
 
 const checkoutLimiter = rateLimit({
@@ -216,6 +217,26 @@ router.post(
   validate(createOrderBodySchema, 'body'),
   storeController.createOrder
 );
+
+// Coupon preview at checkout (the order re-checks it): limited so codes can't be guessed in bulk
+const couponLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false,
+  message: { success: false, error: 'Too many attempts. Please try again in a few minutes.' },
+});
+const couponCheckSchema = Joi.object({
+  code: Joi.string().trim().max(40).required(),
+  phone: Joi.string().trim().max(30).allow('').optional(),
+  items: Joi.array().items(Joi.object({
+    id: Joi.alternatives().try(Joi.number().integer().positive(), Joi.string().pattern(/^\d+/)).required(),
+    qty: Joi.number().integer().min(1).max(99).required(),
+    variant: Joi.string().trim().max(50).allow(null, '').optional(),
+  }).unknown(true)).max(50).required(),
+});
+router.post('/coupons/check', couponLimiter, validate(couponCheckSchema, 'body'), async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await require('../services/coupon.service').preview(req.body.code, req.body.items, req.body.phone) });
+  } catch (e) { next(e); }
+});
 
 // Footer newsletter sign-up: strict rate limit, validated email, always answers the same (no enumeration)
 const newsletterLimiter = rateLimit({
