@@ -13,7 +13,7 @@ const db = require('../config/db');
 const loggerService = require('./logger.service');
 
 const err = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
-const normalize = (code) => String(code || '').trim().toUpperCase().replace(/\s+/g, '');
+const normalize = (code) => String(code || '').trim().toUpperCase().replace(/[\s_.]+/g, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '');
 const phoneKey = (phone) => String(phone || '').replace(/\D/g, '').slice(-9);
 const money = (n) => parseFloat((Number(n) || 0).toFixed(3));
 

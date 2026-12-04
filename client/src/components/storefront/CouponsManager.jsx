@@ -59,9 +59,9 @@ function CouponForm({ products, editing, onSaved, onCancel }) {
 
   const save = async (e) => {
     e.preventDefault();
-    const base = v.code.trim().toUpperCase();
+    const base = v.code.trim().toUpperCase().replace(/-+$/, '');
     const count = Math.min(50, Math.max(1, parseInt(v.count, 10) || 1));
-    if (!/^[A-Z0-9-]{3,34}$/.test(base) && !(editing && /^[A-Z0-9-]{3,40}$/.test(base))) return toast.error('Code: 3 to 34 letters, numbers or dashes');
+    if (!/^[A-Z0-9-]{3,34}$/.test(base) && !(editing && /^[A-Z0-9-]{3,40}$/.test(base))) return toast.error(base.length > (editing ? 40 : 34) ? `Code is too long: ${base.length} characters, at most ${editing ? 40 : 34}` : base.length < 3 ? 'Code needs at least 3 characters' : 'Code can use letters, numbers and dashes only');
     const codes = count === 1 ? [base] : Array.from({ length: count }, () => `${base}-${suffix()}`);
     const body = {
       description: v.description.trim() || null,
@@ -101,7 +101,7 @@ function CouponForm({ products, editing, onSaved, onCancel }) {
       </p>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <Field label="Code" hint={Number(v.count) > 1 ? 'A random ending is added to each code' : undefined}>
-          <input className={`${inputCls} font-mono uppercase`} required value={v.code} onChange={set('code')} placeholder="e.g. WELCOME10" />
+          <input className={`${inputCls} font-mono uppercase`} required value={v.code} onChange={(e) => setV((s) => ({ ...s, code: e.target.value.toUpperCase().replace(/[\s_.]+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-/, '') }))} placeholder="e.g. WELCOME10" />
         </Field>
         {editing ? (
           <Field label="Uses so far">
