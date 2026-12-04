@@ -102,13 +102,17 @@ class CouponService {
       throw err(`This coupon is for ${name}. Add it to your bag to use the code.`);
     }
     // Unit by unit, most expensive first, up to max_units
-    const units = eligible.flatMap((l) => Array.from({ length: Math.max(0, parseInt(l.quantity, 10) || 0) }, () => Number(l.unit_price) || 0))
-      .sort((a, b) => b - a)
+    const units = eligible.flatMap((l) => Array.from({ length: Math.max(0, parseInt(l.quantity, 10) || 0) }, () => ({ line: lines.indexOf(l), price: Number(l.unit_price) || 0 })))
+      .sort((a, b) => b.price - a.price)
       .slice(0, coupon.max_units != null ? coupon.max_units : undefined);
-    const discount = money(units.reduce((s, u) => s + u, 0) * (Number(coupon.percent_off) || 0) / 100);
     const pct = Number(coupon.percent_off) || 0;
+    const discount = money(units.reduce((s, u) => s + u.price, 0) * pct / 100);
+    // Discount per bag line (same order as `lines`), so the checkout can show the reduced line price
+    const perLine = lines.map(() => 0);
+    units.forEach((u) => { perLine[u.line] += u.price * pct / 100; });
+    const line_discounts = perLine.map(money);
     const label = [pct ? `${pct % 1 ? pct : Math.round(pct)}% off` : '', coupon.free_shipping ? 'free delivery' : ''].filter(Boolean).join(' + ');
-    return { coupon, discount, free_shipping: Boolean(coupon.free_shipping), label };
+    return { coupon, discount, line_discounts, free_shipping: Boolean(coupon.free_shipping), label };
   }
 
   /** Inside the order transaction, after the order row exists. */
@@ -133,10 +137,13 @@ class CouponService {
          WHERE pcp.product_id = ?`, [productId]);
       if (!row) continue;
       const ten = String(it.variant || '').toLowerCase() === '10ml' && parseFloat(row.price_10ml) > 0;
-      lines.push({ product_id: productId, unit_price: parseFloat(ten ? row.price_10ml : row.price) || 0, quantity: Math.max(1, parseInt(it.qty, 10) || 1) });
+      lines.push({ product_id: productId, variant: it.variant || null, unit_price: parseFloat(ten ? row.price_10ml : row.price) || 0, quantity: Math.max(1, parseInt(it.qty, 10) || 1) });
     }
     const r = await this.evaluate(code, lines, { phone });
-    return { code: r.coupon.code, discount: r.discount, free_shipping: r.free_shipping, label: r.label };
+    const lineOff = lines
+      .map((l, i) => ({ id: l.product_id, variant: l.variant, discount: r.line_discounts[i] }))
+      .filter((l) => l.discount > 0);
+    return { code: r.coupon.code, discount: r.discount, free_shipping: r.free_shipping, label: r.label, lines: lineOff };
   }
 
   /* ── Admin ── */
