@@ -844,6 +844,8 @@ class StoreService {
       // 10. Commit transaction
       await conn.commit();
 
+      require('./order-email.service').queue(orderId, 'placed');
+
       if (sampleSet) {
         await require('./atelier.service').markSamplesOrdered(sampleSet.id, orderId, orderNumber).catch(() => {});
       }

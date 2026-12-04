@@ -184,10 +184,10 @@ export default function Settings() {
   const handleTestEmail = async () => {
     try {
       setTestEmailLoading(true);
-      const { data } = await api.post('/email/test');
-      toast.success(data.message || 'SMTP connectivity test passed');
-    } catch {
-      toast.error('SMTP test failed. Check credentials.');
+      const { data } = await api.post('/settings/email/test');
+      toast.success(data.message || 'Test email sent');
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Test email failed. Check the settings and save them first.');
     } finally {
       setTestEmailLoading(false);
     }

@@ -763,6 +763,8 @@ class OrderService {
         details: { old_status: oldStatus, new_status },
       });
 
+      if (notified_customer) require('./order-email.service').queue(orderId, new_status);
+
       return { success: true, old_status: oldStatus, new_status };
     } catch (err) {
       await conn.rollback();

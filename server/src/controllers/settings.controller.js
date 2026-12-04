@@ -92,11 +92,16 @@ class SettingsController {
 
   async testSmtp(req, res, next) {
     try {
-      // Simulate email transport test / ping
-      res.json({
-        success: true,
-        message: `SMTP test connection verified. Simulation ping completed at ${new Date().toLocaleTimeString()}.`,
-      });
+      // Sends a real email to the signed-in admin, using the saved SMTP settings
+      const to = req.user?.email;
+      if (!to) return res.status(400).json({ error: 'Your account has no email address to send the test to' });
+      await require('../services/mail.service').send({
+        to,
+        subject: "ALAYNAA'S test email",
+        text: 'Email sending works. Order emails will be sent from this address.',
+        html: '<p style="font-family:Arial,sans-serif;font-size:14px">Email sending works. Order emails will be sent from this address.</p>',
+      }, { strict: true });
+      res.json({ success: true, message: `Test email sent to ${to}` });
     } catch (err) {
       next(err);
     }
