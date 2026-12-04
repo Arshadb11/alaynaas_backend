@@ -82,7 +82,11 @@ class CouponService {
     await ensureSchema();
     const c = normalize(code);
     if (!c) throw err('Please enter a coupon code');
-    const [coupon] = await run(conn, `SELECT * FROM coupons WHERE code = ?${lock ? ' FOR UPDATE' : ''}`, [c]);
+    // Exact code first; else ignore dashes/underscores/spaces, so DUBAI_TRAILS or "dubai trails" finds DUBAI-TRAILS.
+    const loose = c.replace(/[^A-Z0-9]/g, '');
+    const [coupon] = await run(conn,
+      `SELECT * FROM coupons WHERE code = ? OR REPLACE(code, '-', '') = ? ORDER BY (code = ?) DESC, id LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+      [c, loose, c]);
     if (!coupon || !coupon.is_active) throw err('This coupon code is not valid');
     const now = Date.now();
     if (coupon.starts_at && new Date(coupon.starts_at).getTime() > now) throw err('This coupon is not active yet');
