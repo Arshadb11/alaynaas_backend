@@ -98,6 +98,7 @@ app.use('/api/files', fileRoutes);
 app.use('/api/uploads', require('./routes/upload.routes'));
 app.use('/api/fragrance', fragranceRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/customers', require('./routes/customers.routes'));
 // Customer accounts + order tracking (personal data: never cached)
 app.use('/api/store', (req, res, next) => {
   if (req.path.startsWith('/account') || req.path === '/track') res.set('Cache-Control', 'no-store');

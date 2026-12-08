@@ -17,6 +17,7 @@ import Countries from './pages/Countries';
 import Catalog from './pages/Catalog';
 import Products from './pages/Products';
 import Orders from './pages/Orders';
+import Customers from './pages/Customers';
 import Fragrance from './pages/Fragrance';
 import FileManager from './pages/FileManager';
 import Settings from './pages/Settings';
@@ -44,6 +45,7 @@ function App() {
               >
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/orders" element={<ProtectedRoute permission="orders.read"><Orders /></ProtectedRoute>} />
+                <Route path="/customers" element={<ProtectedRoute permission="orders.read"><Customers /></ProtectedRoute>} />
                 <Route path="/products" element={<ProtectedRoute permission="products.read"><Products /></ProtectedRoute>} />
                 <Route path="/reviews" element={<ProtectedRoute permission="products.read"><Reviews /></ProtectedRoute>} />
                 <Route path="/catalog" element={<ProtectedRoute anyOf={['categories.read', 'brands.read', 'categories.manage', 'brands.manage']}><Catalog /></ProtectedRoute>} />

@@ -373,6 +373,98 @@ class CustomerService {
     return orderView(o);
   }
 
+  /* ───────── Admin > Customers ───────── */
+
+  /**
+   * Orders "of" a customer for the admin: linked to the account, or placed as a guest with the same email
+   * (the admin can see both; the customer only sees guest orders once the email is verified).
+   */
+  static ownOrdersSql(alias = 'o') {
+    return `(${alias}.customer_id = c.id OR (${alias}.customer_id IS NULL AND LOWER(${alias}.customer_email) = c.email)) AND ${alias}.deleted_at IS NULL`;
+  }
+
+  async adminList({ q = '', page = 1, limit = 25 } = {}) {
+    await ensureSchema();
+    const lim = Math.min(100, Math.max(1, parseInt(limit, 10) || 25));
+    const off = (Math.max(1, parseInt(page, 10) || 1) - 1) * lim;
+    const term = String(q || '').trim();
+    const where = term ? 'WHERE (c.name LIKE ? OR c.email LIKE ? OR c.phone LIKE ?)' : '';
+    const params = term ? [`%${term}%`, `%${term}%`, `%${term}%`] : [];
+    const own = CustomerService.ownOrdersSql();
+    const rows = await db.query(
+      `SELECT c.id, c.name, c.email, c.phone, c.email_verified_at, c.last_login_at, c.created_at,
+         (SELECT COUNT(*) FROM orders o WHERE ${own}) AS orders,
+         (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE ${own} AND o.status NOT IN ('cancelled','refunded','returned','failed')) AS spent,
+         (SELECT MAX(o.created_at) FROM orders o WHERE ${own}) AS last_order_at
+       FROM customers c ${where} ORDER BY c.created_at DESC, c.id DESC LIMIT ${lim} OFFSET ${off}`,
+      params
+    );
+    const [{ total }] = await db.query(`SELECT COUNT(*) AS total FROM customers c ${where}`, params);
+    const [stats] = await db.query(
+      `SELECT COUNT(*) AS accounts, SUM(email_verified_at IS NOT NULL) AS verified,
+         SUM(created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY)) AS new30
+       FROM customers`
+    );
+    return {
+      customers: rows.map((r) => ({
+        id: r.id, name: r.name, email: r.email, phone: r.phone, email_verified: Boolean(r.email_verified_at),
+        last_login_at: r.last_login_at, created_at: r.created_at, orders: Number(r.orders), spent: Number(r.spent), last_order_at: r.last_order_at,
+      })),
+      total: Number(total), limit: lim,
+      stats: { accounts: Number(stats.accounts || 0), verified: Number(stats.verified || 0), new30: Number(stats.new30 || 0) },
+    };
+  }
+
+  async adminGet(id) {
+    await ensureSchema();
+    const [c] = await db.query('SELECT * FROM customers WHERE id = ?', [id]);
+    if (!c) throw err('Customer not found', 404);
+    const orders = await db.query(
+      `SELECT o.id, o.order_number, o.created_at, o.status, o.payment_status, o.total_amount, o.currency_code, o.customer_id
+         FROM orders o, (SELECT ? AS id, ? AS email) c WHERE ${CustomerService.ownOrdersSql()} ORDER BY o.created_at DESC LIMIT 200`,
+      [c.id, c.email.toLowerCase()]
+    );
+    return {
+      ...profile(c),
+      email_verified_at: c.email_verified_at,
+      last_login_at: c.last_login_at,
+      addresses: await this.addresses(c),
+      orders: orders.map((o) => ({
+        id: o.id, order_number: o.order_number, created_at: o.created_at, status: o.status, payment_status: o.payment_status,
+        total: Number(o.total_amount), currency: o.currency_code, linked: o.customer_id === c.id,
+      })),
+    };
+  }
+
+  /** The team confirms the email by hand (e.g. the customer showed it to us). Guest orders join the account. */
+  async adminVerify(id) {
+    const [c] = await db.query('SELECT * FROM customers WHERE id = ?', [id]);
+    if (!c) throw err('Customer not found', 404);
+    await db.query('UPDATE customers SET email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP()) WHERE id = ?', [id]);
+    const [fresh] = await db.query('SELECT * FROM customers WHERE id = ?', [id]);
+    await linkGuestOrders(fresh);
+    return { verified: true };
+  }
+
+  /** Email the customer a password reset link (the team never sees or sets passwords). */
+  async adminSendReset(id) {
+    const [c] = await db.query('SELECT * FROM customers WHERE id = ?', [id]);
+    if (!c) throw err('Customer not found', 404);
+    await sendResetEmail(c);
+    return { sent: true, email: c.email };
+  }
+
+  /** Delete the account. Orders stay (they are the store's records) and are simply unlinked. */
+  async adminDelete(id) {
+    const [c] = await db.query('SELECT id, email FROM customers WHERE id = ?', [id]);
+    if (!c) throw err('Customer not found', 404);
+    await db.query('UPDATE orders SET customer_id = NULL WHERE customer_id = ?', [id]);
+    await db.query('DELETE FROM customer_addresses WHERE customer_id = ?', [id]);
+    await db.query('DELETE FROM customer_tokens WHERE customer_id = ?', [id]);
+    await db.query('DELETE FROM customers WHERE id = ?', [id]);
+    return { deleted: true, email: c.email };
+  }
+
   /** Public tracking: order number + the email or phone number used on the order. */
   async track({ order_number, contact }) {
     const num = String(order_number).trim().toUpperCase().replace(/^#/, '');
