@@ -11,7 +11,7 @@
 const db = require('../config/db');
 const mail = require('./mail.service');
 
-const SITE = (process.env.STOREFRONT_URL || 'https://alaynaas.com').replace(/\/$/, '');
+const SITE = (process.env.STOREFRONT_URL || 'https://www.alaynaas.com').replace(/\/$/, '');
 const GOLD = '#a57a12';
 const INK = '#1d1a16';
 const MUTED = '#7a7166';
@@ -140,7 +140,7 @@ function trackingHtml(order) {
     </td></tr>`;
 }
 
-function render(kind, { order, items, address }) {
+function render(kind, { order, items, address, support = '' }) {
   const copy = COPY[kind];
   const first = String(order.customer_name || '').trim().split(/\s+/)[0] || 'there';
   const placedOn = new Date(order.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -160,7 +160,7 @@ function render(kind, { order, items, address }) {
 <tr><td align="center" style="padding:28px 12px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
     <tr><td align="center" style="padding:30px 32px 18px;border-bottom:1px solid ${LINE}">
-      <a href="${SITE}" style="text-decoration:none;font-family:Georgia,'Times New Roman',serif;font-size:24px;letter-spacing:6px;color:${INK}">ALAYNAA&#8217;S</a>
+      <a href="${SITE}" style="text-decoration:none"><img src="${SITE}/images/email-logo.png" width="220" height="49" alt="ALAYNAA&#8217;S" style="display:block;border:0;width:220px;height:auto;font-family:Georgia,serif;font-size:24px;letter-spacing:4px;color:${INK}"></a>
     </td></tr>
     <tr><td style="padding:30px 32px 8px">
       <div style="font-size:12px;letter-spacing:2px;color:${GOLD};text-transform:uppercase">Order ${esc(order.order_number)}</div>
@@ -188,10 +188,10 @@ function render(kind, { order, items, address }) {
       </table>
     </td></tr>
     <tr><td style="padding:22px 32px 30px">
-      <p style="margin:0;font-size:13px;line-height:1.7;color:${MUTED}">Questions about your order? Simply reply to this email, or write to us on WhatsApp from <a href="${SITE}/contact" style="color:${GOLD}">alaynaas.com/contact</a>.</p>
+      <p style="margin:0;font-size:13px;line-height:1.7;color:${MUTED}">Questions about your order? Simply reply to this email, or write to us on WhatsApp from <a href="${SITE}/contact" style="color:${GOLD}">www.alaynaas.com/contact</a>.</p>
     </td></tr>
     <tr><td align="center" style="padding:18px 32px;border-top:1px solid ${LINE};font-size:11px;color:${MUTED};letter-spacing:1px">
-      <a href="${SITE}" style="color:${MUTED};text-decoration:none">alaynaas.com</a>
+      <a href="${SITE}" style="color:${MUTED};text-decoration:none">www.alaynaas.com</a>${support ? `<br><a href="mailto:${esc(support)}" style="color:${MUTED};text-decoration:none">${esc(support)}</a>` : ''}
     </td></tr>
   </table>
 </td></tr>
@@ -219,11 +219,11 @@ async function sendNow(orderId, kind, { to } = {}) {
   if (!data) return { sent: false, reason: 'Order not found' };
   const email = to || data.order.customer_email;
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { sent: false, reason: 'No customer email' };
-  const msg = render(kind, data);
+  const { replyTo } = await mail.loadConfig();
+  const msg = render(kind, { ...data, support: replyTo });
   const result = await mail.send({ to: email, ...msg });
   // New storefront orders: a copy to the store so the team sees it in the inbox too
   if (kind === 'placed' && !to) {
-    const { replyTo } = await mail.loadConfig();
     if (replyTo && replyTo.toLowerCase() !== email.toLowerCase()) {
       await mail.send({ to: replyTo, subject: `New order ${data.order.order_number} from ${data.order.customer_name}`, html: msg.html, text: msg.text });
     }

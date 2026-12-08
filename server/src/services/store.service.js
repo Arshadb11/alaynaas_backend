@@ -590,23 +590,8 @@ class StoreService {
     await conn.beginTransaction();
 
     try {
-      // 3. Concurrency-safe sequential order number generation (AM-{CODE}-{YYYYMM}-{00001})
-      const now = new Date();
-      const yearMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const prefix = `AM-${country.code}-${yearMonth}-`;
-
-      const [lastOrders] = await conn.execute(
-        "SELECT order_number FROM orders WHERE order_number LIKE CONCAT(?, '%') ORDER BY id DESC LIMIT 1 FOR UPDATE",
-        [prefix]
-      );
-
-      let nextSeq = 1;
-      if (lastOrders && lastOrders[0] && lastOrders[0].order_number) {
-        const parts = lastOrders[0].order_number.split('-');
-        const lastNum = parseInt(parts[parts.length - 1], 10);
-        if (!isNaN(lastNum)) nextSeq = lastNum + 1;
-      }
-      const orderNumber = `${prefix}${String(nextSeq).padStart(5, '0')}`;
+      // 3. Sequential order number (AL-1001, AL-1002, ...) inside the transaction
+      const orderNumber = await require('./order.service').generateOrderNumber(conn);
 
       // 4. Validate items, recalculate pricing securely from DB, and lock inventory
       let subtotal = 0;

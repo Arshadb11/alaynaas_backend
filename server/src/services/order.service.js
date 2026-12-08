@@ -59,21 +59,16 @@ class OrderService {
   }
 
   /**
-   * Generate next sequential order number: AM-{COUNTRY_CODE}-{YYYYMM}-{00001}
+   * Next order number: AL-1001, AL-1002, ... (one running number for every country).
+   * Pass the transaction connection to lock the latest order row while numbering.
+   * Uses the highest existing number (not COUNT) so purged orders can't cause duplicates.
    */
-  async generateOrderNumber(countryCode) {
-    const code = (countryCode || 'AE').toUpperCase();
-    const now = new Date();
-    const yearMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const prefix = `AM-${code}-${yearMonth}-`;
-
-    // Use the highest existing sequence (not COUNT) so purged orders can't cause duplicates
-    const [row] = await db.query(
-      "SELECT MAX(CAST(SUBSTRING(order_number, ?) AS UNSIGNED)) AS max_seq FROM orders WHERE order_number LIKE CONCAT(?, '%')",
-      [prefix.length + 1, prefix]
-    );
-    const sequence = String((row?.max_seq || 0) + 1).padStart(5, '0');
-    return `${prefix}${sequence}`;
+  async generateOrderNumber(conn = null) {
+    const { ORDER_NUMBER_PREFIX: P, ORDER_NUMBER_START: START } = require('../../../shared/order-constants.cjs');
+    const sql = `SELECT MAX(CAST(SUBSTRING(order_number, ${P.length + 1}) AS UNSIGNED)) AS max_seq FROM orders WHERE order_number LIKE ?`;
+    const params = [`${P}%`];
+    const [row] = conn ? (await conn.execute(`${sql} FOR UPDATE`, params))[0] : await db.query(sql, params);
+    return `${P}${Math.max(START, Number(row?.max_seq || 0) + 1)}`;
   }
 
   /**
@@ -438,7 +433,7 @@ class OrderService {
     await conn.beginTransaction();
 
     try {
-      const orderNumber = await this.generateOrderNumber(country.code);
+      const orderNumber = await this.generateOrderNumber(conn);
 
       // Validate products, calculate exact line items and check stock
       let calculatedSubtotal = 0;

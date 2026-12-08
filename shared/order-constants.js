@@ -20,6 +20,10 @@ const ORDER_STATUSES = [
   'failed',
 ];
 
+// Order numbers: AL-1001, AL-1002, ... one running number for every country
+const ORDER_NUMBER_PREFIX = 'AL-';
+const ORDER_NUMBER_START = 1001;
+
 // Canonical Payment Statuses
 const PAYMENT_STATUSES = [
   'paid',
@@ -75,6 +79,8 @@ function isValidPaymentMethod(method) {
 
 export {
   ORDER_STATUSES,
+  ORDER_NUMBER_PREFIX,
+  ORDER_NUMBER_START,
   PAYMENT_STATUSES,
   PAYMENT_METHODS,
   TRANSACTION_TYPES,
