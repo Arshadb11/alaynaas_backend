@@ -120,7 +120,7 @@ async function useToken(raw, purpose) {
 }
 
 function sendVerifyEmail(c) {
-  mail.later(async () => {
+  return mail.later(async () => {
     const raw = await makeToken(c.id, 'verify', 24 * 7);
     const { replyTo } = await mail.loadConfig();
     const first = String(c.name).trim().split(/\s+/)[0];
@@ -136,7 +136,7 @@ function sendVerifyEmail(c) {
 }
 
 function sendResetEmail(c) {
-  mail.later(async () => {
+  return mail.later(async () => {
     const raw = await makeToken(c.id, 'reset', 1);
     const { replyTo } = await mail.loadConfig();
     const first = String(c.name).trim().split(/\s+/)[0];
@@ -224,7 +224,7 @@ class CustomerService {
       password_hash: await bcrypt.hash(password, 11), last_login_at: new Date(),
     });
     const [c] = await db.query('SELECT * FROM customers WHERE id = ?', [id]);
-    sendVerifyEmail(c);
+    await sendVerifyEmail(c);
     return session(c);
   }
 
@@ -242,7 +242,7 @@ class CustomerService {
   async forgot({ email }) {
     await ensureSchema();
     const [c] = await db.query('SELECT * FROM customers WHERE email = ?', [String(email).trim().toLowerCase()]);
-    if (c) sendResetEmail(c);
+    if (c) await sendResetEmail(c);
     return { sent: true }; // same answer either way
   }
 
@@ -276,7 +276,7 @@ class CustomerService {
       [c.id]
     );
     if (recent) throw err('We just sent one. Please check your inbox, or try again in two minutes.', 429);
-    sendVerifyEmail(c);
+    await sendVerifyEmail(c);
     return { sent: true };
   }
 

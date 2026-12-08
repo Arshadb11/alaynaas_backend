@@ -759,7 +759,7 @@ class OrderService {
       });
 
       // The admin's note goes in the customer email (e.g. why it was cancelled); automatic notes do not
-      if (notified_customer) require('./order-email.service').queue(orderId, new_status, share_note ? notes : null);
+      if (notified_customer) await require('./order-email.service').queue(orderId, new_status, share_note ? notes : null);
 
       return { success: true, old_status: oldStatus, new_status };
     } catch (err) {

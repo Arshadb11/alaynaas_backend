@@ -15,7 +15,7 @@ class ContactService {
     );
     // Email the store (support email); Reply goes straight to the customer
     const mail = require('./mail.service');
-    mail.later(async () => {
+    await mail.later(async () => {
       const { replyTo: store } = await mail.loadConfig();
       if (!store) return;
       const layout = require('./email-layout');

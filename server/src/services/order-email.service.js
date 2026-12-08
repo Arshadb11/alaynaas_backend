@@ -6,7 +6,7 @@
  *              when an admin changes the status with "Notify customer" ticked
  *
  * Statuses not listed in COPY (processing, pending_payment, failed) send nothing.
- * Email is always sent after the response (mail.later), so it never slows or breaks an order.
+ * Callers await queue(): email failures are logged and never break an order (see mail.later).
  */
 const db = require('../config/db');
 const mail = require('./mail.service');
@@ -217,10 +217,10 @@ async function sendNow(orderId, kind, { to, note } = {}) {
   return result;
 }
 
-/** Fire-and-forget after the response (used by checkout and status changes). */
+/** Send safely (never throws); used by checkout and status changes, which await it. */
 function queue(orderId, kind, note = null) {
-  if (!KINDS.includes(kind)) return;
-  mail.later(() => sendNow(orderId, kind, { note }));
+  if (!KINDS.includes(kind)) return Promise.resolve();
+  return mail.later(() => sendNow(orderId, kind, { note }));
 }
 
 module.exports = { queue, sendNow, render, KINDS };

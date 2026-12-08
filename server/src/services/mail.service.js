@@ -57,13 +57,15 @@ async function send({ to, subject, html, text, bcc, replyTo }, { strict = false 
 }
 
 /**
- * Run work after the response has gone out. On Vercel the function stays alive until it finishes;
- * elsewhere it simply runs in the background. Errors are logged, never thrown.
+ * Run an email task safely: errors are logged, never thrown, and it gives up after 15 seconds.
+ * Callers AWAIT it before replying. On Vercel the function can be paused as soon as the reply is
+ * sent, so email started "after the response" may never go out (that is how reset emails got lost).
  */
 function later(task) {
-  const p = Promise.resolve().then(task).catch((e) => logger.error(`[mail] background task failed: ${e.message}`));
-  try { require('@vercel/functions').waitUntil(p); } catch { /* not on Vercel */ }
-  return p;
+  const work = Promise.resolve().then(task).catch((e) => logger.error(`[mail] task failed: ${e.message}`));
+  const cap = new Promise((resolve) => setTimeout(() => { logger.warn('[mail] task still running after 15s, continuing'); resolve(); }, 15000).unref?.());
+  try { require('@vercel/functions').waitUntil(work); } catch { /* not on Vercel */ }
+  return Promise.race([work, cap]);
 }
 
 module.exports = { send, later, loadConfig };
