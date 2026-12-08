@@ -747,8 +747,8 @@ class StoreService {
           currency_code, currency_symbol, subtotal, shipping_fee, tax_percentage,
           tax_amount, discount_amount, total_amount, payment_status, payment_method,
           total_paid, total_refunded, status, shipping_address, billing_address,
-          customer_notes, created_by_user_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+          customer_notes, customer_id, created_by_user_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         [
           orderNumber,
           countryId,
@@ -771,6 +771,7 @@ class StoreService {
           JSON.stringify(formattedAddress),
           JSON.stringify(formattedAddress),
           orderNotes,
+          req?.customer?.id || null, // signed-in customer (optional)
         ]
       );
 

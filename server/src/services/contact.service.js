@@ -13,6 +13,23 @@ class ContactService {
       'INSERT INTO contact_messages (name, email, phone, subject, message, ip) VALUES (?, ?, ?, ?, ?, ?)',
       [data.name, data.email, data.phone || null, data.subject || null, data.message, ip || null]
     );
+    // Email the store (support email); Reply goes straight to the customer
+    const mail = require('./mail.service');
+    mail.later(async () => {
+      const { replyTo: store } = await mail.loadConfig();
+      if (!store) return;
+      const layout = require('./email-layout');
+      const msg = layout.simple({
+        kicker: 'Contact form',
+        title: data.subject ? data.subject : `Message from ${data.name}`,
+        paragraphs: [
+          data.message,
+          `From: ${data.name}\nEmail: ${data.email}${data.phone ? `\nPhone: ${data.phone}` : ''}`,
+        ],
+        closing: 'Reply to this email to answer the customer directly. The message is also in Admin > Storefront > Contact.',
+      });
+      await mail.send({ to: store, replyTo: data.email, subject: `Contact form: ${data.subject || data.name}`, ...msg });
+    });
     return { submitted: true };
   }
 

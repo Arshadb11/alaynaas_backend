@@ -32,7 +32,7 @@ const ready = (c) => Boolean(c.host && c.user && c.pass && c.fromEmail);
  * Send one email. Returns { sent: true } or { sent: false, reason }.
  * Throws only when `strict` is set (used by the admin "Send test email" button).
  */
-async function send({ to, subject, html, text, bcc }, { strict = false } = {}) {
+async function send({ to, subject, html, text, bcc, replyTo }, { strict = false } = {}) {
   const c = await loadConfig();
   if (!ready(c)) {
     const reason = 'Email is not set up (Admin > Settings > Email)';
@@ -46,7 +46,7 @@ async function send({ to, subject, html, text, bcc }, { strict = false } = {}) {
     connectionTimeout: 7000, greetingTimeout: 7000, socketTimeout: 10000,
   });
   try {
-    await transport.sendMail({ from: { name: c.fromName, address: c.fromEmail }, replyTo: c.replyTo, to, bcc, subject, html, text });
+    await transport.sendMail({ from: { name: c.fromName, address: c.fromEmail }, replyTo: replyTo || c.replyTo, to, bcc, subject, html, text });
     logger.info(`[mail] sent "${subject}" to ${to}`);
     return { sent: true };
   } catch (e) {

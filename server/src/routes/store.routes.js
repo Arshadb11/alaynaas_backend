@@ -214,6 +214,7 @@ router.post('/products/:slug/reviews', reviewLimiter, validate(getProductParamsS
 router.post(
   '/orders',
   checkoutLimiter,
+  require('./customer.routes').optionalCustomer, // links the order to a signed-in customer
   validate(createOrderBodySchema, 'body'),
   storeController.createOrder
 );

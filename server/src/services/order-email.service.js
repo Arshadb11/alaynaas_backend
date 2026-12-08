@@ -11,14 +11,10 @@
 const db = require('../config/db');
 const mail = require('./mail.service');
 
-const SITE = (process.env.STOREFRONT_URL || 'https://www.alaynaas.com').replace(/\/$/, '');
-const GOLD = '#a57a12';
-const INK = '#1d1a16';
-const MUTED = '#7a7166';
-const LINE = '#e8e0d2';
-const PAPER = '#f7f3ec';
+const layout = require('./email-layout');
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const { SITE, esc, button } = layout;
+const { GOLD, INK, MUTED, LINE, PAPER } = layout.C;
 const num = (n) => Number(n) || 0;
 
 /** Wording per email. {n} = order number. */
@@ -152,22 +148,15 @@ function render(kind, { order, items, address, support = '', note = '' }) {
   const addr = [address.address_line1, address.address_line2, address.city, address.state_province_emirate !== address.city ? address.state_province_emirate : null]
     .filter(Boolean).map(esc).join('<br>');
 
-  const html = `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(copy.title)}</title></head>
-<body style="margin:0;padding:0;background:${PAPER};-webkit-text-size-adjust:100%">
-<div style="display:none;max-height:0;overflow:hidden">${esc(copy.body)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${PAPER}">
-<tr><td align="center" style="padding:28px 12px">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
-    <tr><td align="center" style="padding:30px 32px 18px;border-bottom:1px solid ${LINE}">
-      <a href="${SITE}" style="text-decoration:none"><img src="${SITE}/images/email-logo.png" width="220" height="49" alt="ALAYNAA&#8217;S" style="display:block;border:0;width:220px;height:auto;font-family:Georgia,serif;font-size:24px;letter-spacing:4px;color:${INK}"></a>
-    </td></tr>
+  const viewUrl = `${SITE}/track?order=${encodeURIComponent(order.order_number)}`;
+  const rows = `
     <tr><td style="padding:30px 32px 8px">
       <div style="font-size:12px;letter-spacing:2px;color:${GOLD};text-transform:uppercase">Order ${esc(order.order_number)}</div>
       <h1 style="margin:8px 0 12px;font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:26px;line-height:1.25;color:${INK}">${esc(copy.title)}</h1>
       <p style="margin:0 0 6px;font-size:14px;line-height:1.7;color:${INK}">Dear ${esc(first)},</p>
       <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:${INK}">${esc(copy.body)}</p>
       ${note ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr><td style="border-left:3px solid ${GOLD};background:${PAPER};padding:14px 16px;font-size:14px;line-height:1.7;color:${INK}"><div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:${MUTED};margin-bottom:4px">A note from us</div>${esc(note).replace(/\n/g, '<br>')}</td></tr></table>` : ''}
+      <div style="margin:0 0 18px">${button(viewUrl, 'View your order')}</div>
     </td></tr>
     ${kind === 'shipped' ? trackingHtml(order) : ''}
     <tr><td style="padding:12px 32px 0">
@@ -190,14 +179,8 @@ function render(kind, { order, items, address, support = '', note = '' }) {
     </td></tr>
     <tr><td style="padding:22px 32px 30px">
       <p style="margin:0;font-size:13px;line-height:1.7;color:${MUTED}">Questions about your order? Simply reply to this email, or write to us on WhatsApp from <a href="${SITE}/contact" style="color:${GOLD}">www.alaynaas.com/contact</a>.</p>
-    </td></tr>
-    <tr><td align="center" style="padding:18px 32px;border-top:1px solid ${LINE};font-size:11px;color:${MUTED};letter-spacing:1px">
-      <a href="${SITE}" style="color:${MUTED};text-decoration:none">www.alaynaas.com</a>${support ? `<br><a href="mailto:${esc(support)}" style="color:${MUTED};text-decoration:none">${esc(support)}</a>` : ''}
-    </td></tr>
-  </table>
-</td></tr>
-</table>
-</body></html>`;
+    </td></tr>`;
+  const html = layout.page({ title: copy.title, preheader: copy.body, rows, support });
 
   const text = [
     `${copy.title} (order ${order.order_number})`, '', `Dear ${first},`, copy.body, '',
@@ -205,7 +188,8 @@ function render(kind, { order, items, address, support = '', note = '' }) {
     ...items.map((i) => `${i.product_name}${showSize(i.size_name) ? ` (${i.size_name})` : ''} x${num(i.quantity)}  ${money(order, i.line_total)}`),
     '', `Total: ${money(order, order.total_amount)}`,
     kind === 'shipped' && order.tracking_number ? `Tracking: ${order.shipping_carrier || ''} ${order.tracking_number} ${order.tracking_url || ''}` : '',
-    '', `Questions? Reply to this email or visit ${SITE}/contact`,
+    '', `View your order: ${viewUrl}`,
+    `Questions? Reply to this email or visit ${SITE}/contact`,
   ].filter((l) => l !== undefined).join('\n');
 
   return { subject: copy.subject.replace('{n}', order.order_number), html, text };
