@@ -670,7 +670,7 @@ class OrderService {
   /**
    * Update order status with state machine checks, inventory restock/deduction, and history
    */
-  async updateOrderStatus(orderId, { new_status, notes, notified_customer = false }, user) {
+  async updateOrderStatus(orderId, { new_status, notes, notified_customer = false, share_note = true }, user) {
     const conn = await db.getConnection();
     await conn.beginTransaction();
 
@@ -758,7 +758,8 @@ class OrderService {
         details: { old_status: oldStatus, new_status },
       });
 
-      if (notified_customer) require('./order-email.service').queue(orderId, new_status);
+      // The admin's note goes in the customer email (e.g. why it was cancelled); automatic notes do not
+      if (notified_customer) require('./order-email.service').queue(orderId, new_status, share_note ? notes : null);
 
       return { success: true, old_status: oldStatus, new_status };
     } catch (err) {
@@ -1031,6 +1032,7 @@ class OrderService {
           new_status: 'shipped',
           notes: `Tracking assigned: ${shipping_carrier || 'Courier'} #${tracking_number || 'N/A'}`,
           notified_customer: true,
+          share_note: false,
         },
         user
       );

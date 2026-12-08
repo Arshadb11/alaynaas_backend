@@ -1001,15 +1001,20 @@ export default function OrderDetailModal({ orderId, onClose, onOrderUpdated = ()
 
               <div>
                 <label className="text-xs font-semibold text-surface-700 dark:text-surface-300 block mb-1">
-                  Status Transition Notes (Optional)
+                  {statusForm.notified_customer ? 'Message to the customer (optional)' : 'Internal note (optional)'}
                 </label>
                 <textarea
                   rows={2}
                   value={statusForm.notes}
                   onChange={(e) => setStatusForm((prev) => ({ ...prev, notes: e.target.value }))}
-                  placeholder="e.g. Dispatched with Aramex VIP driver..."
+                  placeholder={statusForm.new_status === 'cancelled' ? 'e.g. This item is out of stock. We are sorry, and you have not been charged.' : statusForm.new_status === 'on_hold' ? 'e.g. We could not reach you on your phone number. Please call us to confirm the address.' : 'e.g. Your order will arrive between 2 and 6 pm.'}
                   className="w-full p-2 text-xs rounded-xl bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white"
                 />
+                <p className="text-[11px] text-surface-500 mt-1">
+                  {statusForm.notified_customer
+                    ? 'Shown in the customer's email under "A note from us", and saved in the order history.'
+                    : 'Only the team sees this, in the order history.'}
+                </p>
               </div>
 
               <label className="flex items-center gap-2 text-xs text-surface-600 dark:text-surface-300 cursor-pointer">
@@ -1019,7 +1024,7 @@ export default function OrderDetailModal({ orderId, onClose, onOrderUpdated = ()
                   onChange={(e) => setStatusForm((prev) => ({ ...prev, notified_customer: e.target.checked }))}
                   className="rounded border-surface-300 text-purple-600 focus:ring-purple-500"
                 />
-                <span>Send customer email & WhatsApp status dispatch notification</span>
+                <span>Email the customer about this update</span>
               </label>
 
               <div className="flex justify-end gap-2 pt-2">

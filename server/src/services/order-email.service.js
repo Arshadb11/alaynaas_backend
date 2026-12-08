@@ -140,7 +140,7 @@ function trackingHtml(order) {
     </td></tr>`;
 }
 
-function render(kind, { order, items, address, support = '' }) {
+function render(kind, { order, items, address, support = '', note = '' }) {
   const copy = COPY[kind];
   const first = String(order.customer_name || '').trim().split(/\s+/)[0] || 'there';
   const placedOn = new Date(order.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -167,6 +167,7 @@ function render(kind, { order, items, address, support = '' }) {
       <h1 style="margin:8px 0 12px;font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:26px;line-height:1.25;color:${INK}">${esc(copy.title)}</h1>
       <p style="margin:0 0 6px;font-size:14px;line-height:1.7;color:${INK}">Dear ${esc(first)},</p>
       <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:${INK}">${esc(copy.body)}</p>
+      ${note ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr><td style="border-left:3px solid ${GOLD};background:${PAPER};padding:14px 16px;font-size:14px;line-height:1.7;color:${INK}"><div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:${MUTED};margin-bottom:4px">A note from us</div>${esc(note).replace(/\n/g, '<br>')}</td></tr></table>` : ''}
     </td></tr>
     ${kind === 'shipped' ? trackingHtml(order) : ''}
     <tr><td style="padding:12px 32px 0">
@@ -200,6 +201,7 @@ function render(kind, { order, items, address, support = '' }) {
 
   const text = [
     `${copy.title} (order ${order.order_number})`, '', `Dear ${first},`, copy.body, '',
+    ...(note ? [`A note from us: ${note}`, ''] : []),
     ...items.map((i) => `${i.product_name}${showSize(i.size_name) ? ` (${i.size_name})` : ''} x${num(i.quantity)}  ${money(order, i.line_total)}`),
     '', `Total: ${money(order, order.total_amount)}`,
     kind === 'shipped' && order.tracking_number ? `Tracking: ${order.shipping_carrier || ''} ${order.tracking_number} ${order.tracking_url || ''}` : '',
@@ -213,14 +215,14 @@ function render(kind, { order, items, address, support = '' }) {
 const KINDS = Object.keys(COPY);
 
 /** Build and send now (awaitable). Returns the mail result, or { sent:false } when nothing applies. */
-async function sendNow(orderId, kind, { to } = {}) {
+async function sendNow(orderId, kind, { to, note } = {}) {
   if (!KINDS.includes(kind)) return { sent: false, reason: `No email for "${kind}"` };
   const data = await loadOrder(orderId);
   if (!data) return { sent: false, reason: 'Order not found' };
   const email = to || data.order.customer_email;
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { sent: false, reason: 'No customer email' };
   const { replyTo } = await mail.loadConfig();
-  const msg = render(kind, { ...data, support: replyTo });
+  const msg = render(kind, { ...data, support: replyTo, note: String(note || '').trim() });
   const result = await mail.send({ to: email, ...msg });
   // New storefront orders: a copy to the store so the team sees it in the inbox too
   if (kind === 'placed' && !to) {
@@ -232,9 +234,9 @@ async function sendNow(orderId, kind, { to } = {}) {
 }
 
 /** Fire-and-forget after the response (used by checkout and status changes). */
-function queue(orderId, kind) {
+function queue(orderId, kind, note = null) {
   if (!KINDS.includes(kind)) return;
-  mail.later(() => sendNow(orderId, kind));
+  mail.later(() => sendNow(orderId, kind, { note }));
 }
 
 module.exports = { queue, sendNow, render, KINDS };
