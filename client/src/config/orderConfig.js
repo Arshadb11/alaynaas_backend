@@ -8,6 +8,7 @@
 
 import {
   ORDER_STATUSES,
+  ALLOWED_STATUS_TRANSITIONS,
   PAYMENT_STATUSES,
   PAYMENT_METHODS,
   TRANSACTION_TYPES,
@@ -20,6 +21,7 @@ import {
 // Re-export shared domain constants so frontend consumers have one convenient import
 export {
   ORDER_STATUSES,
+  ALLOWED_STATUS_TRANSITIONS,
   PAYMENT_STATUSES,
   PAYMENT_METHODS,
   TRANSACTION_TYPES,

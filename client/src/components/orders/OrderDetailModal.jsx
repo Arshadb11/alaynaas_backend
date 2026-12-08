@@ -36,6 +36,7 @@ import {
   PAYMENT_STATUS_CONFIG,
   PAYMENT_METHOD_CONFIG,
   STATUS_PROGRESSION,
+  ALLOWED_STATUS_TRANSITIONS,
   getOrderStatusConfig,
   getPaymentStatusConfig,
   getPaymentMethodLabel,
@@ -149,7 +150,7 @@ export default function OrderDetailModal({ orderId, onClose, onOrderUpdated = ()
       fetchOrder();
       onOrderUpdated();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update order status');
+      toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to update order status');
     } finally {
       setStatusSubmitting(false);
     }
@@ -351,7 +352,7 @@ export default function OrderDetailModal({ orderId, onClose, onOrderUpdated = ()
                         type="button"
                         onClick={() => {
                           setStatusForm({
-                            new_status: order.status,
+                            new_status: (ALLOWED_STATUS_TRANSITIONS[order.status] || [])[0] || order.status,
                             notes: '',
                             notified_customer: true,
                           });
@@ -985,18 +986,17 @@ export default function OrderDetailModal({ orderId, onClose, onOrderUpdated = ()
                   onChange={(e) => setStatusForm((prev) => ({ ...prev, new_status: e.target.value }))}
                   className="w-full p-2.5 text-xs rounded-xl bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-white font-medium"
                 >
-                  <option value="pending_payment">Pending Payment</option>
-                  <option value="processing">Processing</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="packed">Packed</option>
-                  <option value="shipped">Shipped</option>
-                  <option value="delivered">Delivered</option>
-                  <option value="on_hold">On Hold</option>
-                  <option value="cancelled">Cancelled</option>
-                  <option value="refunded">Refunded</option>
-                  <option value="returned">Returned</option>
-                  <option value="failed">Failed</option>
+                  <option value={order.status} disabled>{getOrderStatusConfig(order.status).label} (current)</option>
+                  {(ALLOWED_STATUS_TRANSITIONS[order.status] || []).map((s) => (
+                    <option key={s} value={s}>{getOrderStatusConfig(s).label}</option>
+                  ))}
                 </select>
+                {(ALLOWED_STATUS_TRANSITIONS[order.status] || []).length === 0 && (
+                  <p className="text-[11px] text-surface-500 mt-1">This order is {getOrderStatusConfig(order.status).label.toLowerCase()}, which is final. Its status can no longer change.</p>
+                )}
+                {order.status === 'cancelled' && (
+                  <p className="text-[11px] text-surface-500 mt-1">Reopening takes the items out of stock again.</p>
+                )}
               </div>
 
               <div>

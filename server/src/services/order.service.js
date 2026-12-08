@@ -4,19 +4,8 @@ const loggerService = require('./logger.service');
 const { adjustLine } = require('./variantStock');
 
 // State transition validation matrix
-const ALLOWED_STATUS_TRANSITIONS = {
-  pending_payment: ['processing', 'failed', 'cancelled', 'on_hold'],
-  processing: ['confirmed', 'on_hold', 'cancelled'],
-  confirmed: ['packed', 'on_hold', 'cancelled'],
-  packed: ['shipped', 'on_hold', 'cancelled'],
-  shipped: ['delivered', 'returned', 'cancelled'],
-  delivered: ['returned', 'refunded'],
-  on_hold: ['pending_payment', 'processing', 'confirmed', 'packed', 'cancelled'],
-  cancelled: [], // Terminal
-  refunded: [],  // Terminal
-  returned: ['refunded'],
-  failed: ['pending_payment', 'cancelled'],
-};
+// Allowed status changes live in shared/order-constants (same rules in the admin dropdown)
+const { ALLOWED_STATUS_TRANSITIONS } = require('../../../shared/order-constants.cjs');
 
 // Statuses at which an order holds reserved stock that is not yet shipped.
 // Trashing returns this stock; restoring re-reserves it.
