@@ -1012,7 +1012,7 @@ export default function OrderDetailModal({ orderId, onClose, onOrderUpdated = ()
                 />
                 <p className="text-[11px] text-surface-500 mt-1">
                   {statusForm.notified_customer
-                    ? 'Shown in the customer's email under "A note from us", and saved in the order history.'
+                    ? "Shown in the customer's email under 'A note from us', and saved in the order history."
                     : 'Only the team sees this, in the order history.'}
                 </p>
               </div>
