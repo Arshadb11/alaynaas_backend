@@ -23,6 +23,7 @@ const password = Joi.string().min(8).max(100).required()
 const phone = Joi.string().trim().pattern(/^[+0-9 ()-]{7,20}$/).allow('', null)
   .messages({ 'string.pattern.base': 'Please enter a valid phone number.' });
 const token = Joi.string().trim().hex().length(64).required();
+const lang = Joi.string().valid('en', 'ar').optional(); // language of the emails
 
 const ok = (fn) => async (req, res, next) => {
   try { res.json({ success: true, data: await fn(req) }); } catch (e) { next(e); }
@@ -51,13 +52,13 @@ async function optionalCustomer(req, res, next) {
 const account = require('express').Router();
 
 account.post('/register', authLimiter, validate(Joi.object({
-  name: Joi.string().trim().min(2).max(150).required(), email, password, phone: phone.optional(),
+  name: Joi.string().trim().min(2).max(150).required(), email, password, phone: phone.optional(), lang,
 }), 'body'), ok((req) => customers.register(req.body)));
 
 account.post('/login', authLimiter, validate(Joi.object({ email, password: Joi.string().max(100).required() }), 'body'),
   ok((req) => customers.login(req.body)));
 
-account.post('/forgot', emailLimiter, validate(Joi.object({ email }), 'body'), ok((req) => customers.forgot(req.body)));
+account.post('/forgot', emailLimiter, validate(Joi.object({ email, lang }), 'body'), ok((req) => customers.forgot(req.body)));
 account.post('/reset', authLimiter, validate(Joi.object({ token, password }), 'body'), ok((req) => customers.reset(req.body)));
 account.post('/verify', authLimiter, validate(Joi.object({ token }), 'body'), ok((req) => customers.verify(req.body)));
 

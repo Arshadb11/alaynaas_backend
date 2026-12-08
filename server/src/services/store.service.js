@@ -560,8 +560,11 @@ class StoreService {
       items = [],
       atelier_samples,
       coupon_code,
+      lang,
     } = orderData;
     if (coupon_code) await couponService.ensureSchema();
+    // Before the transaction: adding a column inside one would commit it early
+    await require('./schema-columns').ensureOrderLang().catch(() => {});
 
     // Free Atelier samples: validated before anything is written (one set per result code and per phone)
     const sampleSet = atelier_samples
@@ -716,6 +719,11 @@ class StoreService {
 
       // 6. Payment method and status
       const chosenPayment = (payment_method || payment || 'cod').toLowerCase();
+      // No payment gateway is connected yet: card / Apple Pay orders would be placed unpaid while the
+      // customer believes they paid. Set ONLINE_PAYMENTS_ENABLED=true once a gateway is live.
+      if (process.env.ONLINE_PAYMENTS_ENABLED !== 'true' && !['cod', 'cash_on_delivery'].includes(chosenPayment)) {
+        throw Object.assign(new Error('Online card payment is not available yet. Please choose cash on delivery.'), { statusCode: 400 });
+      }
       let normalizedPaymentMethod = 'cash_on_delivery';
       let initialPaymentStatus = 'unpaid';
       let initialOrderStatus = 'confirmed';
@@ -776,6 +784,7 @@ class StoreService {
       );
 
       const orderId = orderResult.insertId;
+      if (lang === 'ar') await conn.execute('UPDATE orders SET customer_lang = ? WHERE id = ?', ['ar', orderId]).catch(() => {});
       if (applied) await couponService.redeem(conn, { couponId: applied.coupon.id, orderId, phone: customer.phone, discount: discountAmount });
 
       // 8. Insert line items & deduct inventory atomically

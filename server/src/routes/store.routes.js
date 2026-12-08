@@ -82,6 +82,7 @@ const createOrderBodySchema = Joi.object({
   // The free Atelier sample set of this result code (lines are rebuilt server-side; only delivery is charged)
   atelier_samples: Joi.string().trim().pattern(/^AL-[A-Z0-9]{5}$/i).allow('', null).optional(),
   coupon_code: Joi.string().trim().max(40).allow('', null).optional(), // re-checked server-side in the order transaction
+  lang: Joi.string().valid('en', 'ar').optional(), // language of the customer's emails
 }).custom((value, helpers) => (value.items.length || value.atelier_samples ? value : helpers.message('Your bag is empty')));
 
 const checkoutLimiter = rateLimit({

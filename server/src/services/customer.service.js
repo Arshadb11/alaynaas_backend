@@ -19,6 +19,7 @@ const db = require('../config/db');
 const config = require('../config/env');
 const mail = require('./mail.service');
 const layout = require('./email-layout');
+const { ensureCustomerLang } = require('./schema-columns');
 
 const err = (message, statusCode = 400, code) => Object.assign(new Error(message), { statusCode, code });
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -119,37 +120,50 @@ async function useToken(raw, purpose) {
   return t.customer_id;
 }
 
-function sendVerifyEmail(c) {
-  return mail.later(async () => {
-    const raw = await makeToken(c.id, 'verify', 24 * 7);
-    const { replyTo } = await mail.loadConfig();
-    const first = String(c.name).trim().split(/\s+/)[0];
-    const msg = layout.simple({
-      title: 'Confirm your email',
+/** Account email wording, English and Arabic. */
+const ACCOUNT_COPY = {
+  verify: {
+    en: (first) => ({
+      subject: 'Confirm your email for ALAYNAA’S', title: 'Confirm your email',
       paragraphs: [`Dear ${first},`, 'Welcome to ALAYNAA’S. Please confirm your email address. It keeps your account secure and lets us show every order you have placed with this email.'],
-      cta: { href: `${layout.SITE}/account?verify=${raw}`, label: 'Confirm my email' },
-      closing: 'If you did not create an account, you can ignore this email.',
-      support: replyTo,
-    });
-    await mail.send({ to: c.email, subject: 'Confirm your email for ALAYNAA’S', ...msg });
-  });
-}
-
-function sendResetEmail(c) {
-  return mail.later(async () => {
-    const raw = await makeToken(c.id, 'reset', 1);
-    const { replyTo } = await mail.loadConfig();
-    const first = String(c.name).trim().split(/\s+/)[0];
-    const msg = layout.simple({
-      title: 'Reset your password',
+      label: 'Confirm my email', closing: 'If you did not create an account, you can ignore this email.',
+    }),
+    ar: (first) => ({
+      subject: 'تأكيد بريدك الإلكتروني لدى ALAYNAA’S', title: 'تأكيد بريدك الإلكتروني',
+      paragraphs: [`مرحباً ${first}،`, 'أهلاً بك في ALAYNAA’S. يرجى تأكيد بريدك الإلكتروني، فهذا يحمي حسابك ويتيح لنا عرض جميع الطلبات التي أجريتها بهذا البريد.'],
+      label: 'تأكيد بريدي الإلكتروني', closing: 'إذا لم تقم بإنشاء حساب، يمكنك تجاهل هذه الرسالة.',
+    }),
+  },
+  reset: {
+    en: (first) => ({
+      subject: 'Reset your ALAYNAA’S password', title: 'Reset your password',
       paragraphs: [`Dear ${first},`, 'We received a request to reset the password for your ALAYNAA’S account. The link below works for one hour.'],
-      cta: { href: `${layout.SITE}/account?reset=${raw}`, label: 'Choose a new password' },
-      closing: 'If you did not ask for this, you can ignore this email. Your password stays the same.',
-      support: replyTo,
+      label: 'Choose a new password', closing: 'If you did not ask for this, you can ignore this email. Your password stays the same.',
+    }),
+    ar: (first) => ({
+      subject: 'إعادة تعيين كلمة المرور لدى ALAYNAA’S', title: 'إعادة تعيين كلمة المرور',
+      paragraphs: [`مرحباً ${first}،`, 'وصلنا طلب لإعادة تعيين كلمة المرور لحسابك لدى ALAYNAA’S. الرابط أدناه صالح لمدة ساعة واحدة.'],
+      label: 'اختيار كلمة مرور جديدة', closing: 'إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة وستبقى كلمة المرور كما هي.',
+    }),
+  },
+};
+
+/** Send the confirm-email or reset-password email, in the customer's language. */
+function sendAccountEmail(c, kind, lang) {
+  return mail.later(async () => {
+    const raw = await makeToken(c.id, kind, kind === 'verify' ? 24 * 7 : 1);
+    const { replyTo } = await mail.loadConfig();
+    const L = (lang || c.lang) === 'ar' ? 'ar' : 'en';
+    const copy = ACCOUNT_COPY[kind][L](String(c.name).trim().split(/\s+/)[0]);
+    const msg = layout.simple({
+      title: copy.title, paragraphs: copy.paragraphs, closing: copy.closing, support: replyTo, lang: L,
+      cta: { href: `${layout.SITE}${L === 'ar' ? '/ar' : ''}/account?${kind}=${raw}`, label: copy.label },
     });
-    await mail.send({ to: c.email, subject: 'Reset your ALAYNAA’S password', ...msg });
+    await mail.send({ to: c.email, subject: copy.subject, ...msg });
   });
 }
+const sendVerifyEmail = (c, lang) => sendAccountEmail(c, 'verify', lang);
+const sendResetEmail = (c, lang) => sendAccountEmail(c, 'reset', lang);
 
 /** Guest orders with the customer's (verified) email become theirs. */
 async function linkGuestOrders(c) {
@@ -214,14 +228,16 @@ const ORDER_COLS = 'o.*';
 class CustomerService {
   async fromToken(token) { return fromToken(token); }
 
-  async register({ name, email, password, phone }) {
+  async register({ name, email, password, phone, lang }) {
     await ensureSchema();
+    await ensureCustomerLang().catch(() => {});
     const e = String(email).trim().toLowerCase();
     const [dup] = await db.query('SELECT id FROM customers WHERE email = ?', [e]);
     if (dup) throw err('An account with this email already exists. Sign in, or reset your password.', 409, 'EMAIL_TAKEN');
     const id = await db.insert('customers', {
       name: String(name).trim(), email: e, phone: phone ? String(phone).trim() : null,
       password_hash: await bcrypt.hash(password, 11), last_login_at: new Date(),
+      ...(lang === 'ar' ? { lang: 'ar' } : {}),
     });
     const [c] = await db.query('SELECT * FROM customers WHERE id = ?', [id]);
     await sendVerifyEmail(c);
@@ -239,10 +255,10 @@ class CustomerService {
     return session(c);
   }
 
-  async forgot({ email }) {
+  async forgot({ email, lang }) {
     await ensureSchema();
     const [c] = await db.query('SELECT * FROM customers WHERE email = ?', [String(email).trim().toLowerCase()]);
-    if (c) await sendResetEmail(c);
+    if (c) await sendResetEmail(c, lang);
     return { sent: true }; // same answer either way
   }
 
