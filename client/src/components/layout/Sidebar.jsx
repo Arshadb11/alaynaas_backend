@@ -10,10 +10,11 @@ import {
   HiOutlineGlobeAlt, HiOutlineFolder, HiOutlineSparkles,
   HiOutlineFolderOpen, HiOutlineColorSwatch, HiOutlineX,
   HiOutlineShoppingBag, HiOutlineSun, HiOutlineMoon, HiOutlineLogout,
-  HiOutlineUser, HiOutlineTemplate, HiOutlineStar, HiOutlineUserGroup,
+  HiOutlineUser, HiOutlineTemplate, HiOutlineStar, HiOutlineUserGroup, HiOutlineChartBar,
 } from 'react-icons/hi';
 
 const STORE_ITEMS = [
+  { to: '/analytics', label: 'Analytics', icon: HiOutlineChartBar, permission: 'orders.read' },
   { to: '/storefront', label: 'Storefront', icon: HiOutlineTemplate, permission: 'settings.read' },
   { to: '/orders', label: 'Orders', icon: HiOutlineShoppingBag, permission: 'orders.read' },
   { to: '/customers', label: 'Customers', icon: HiOutlineUserGroup, permission: 'orders.read' },

@@ -91,6 +91,13 @@ account.get('/orders', ok((req) => customers.orders(req.customer)));
 account.get('/orders/:number', ok((req) => customers.order(req.customer, String(req.params.number).slice(0, 64))));
 
 router.use('/account', account);
+
+// First-party analytics events from the storefront (see analytics.service.js). Always answers 204.
+const collectLimiter = limiter(240, 1, 'Too many requests.');
+router.post('/collect', collectLimiter, async (req, res) => {
+  try { await require('../services/analytics.service').collect(req.body || {}, req); } catch (e) { require('../config/winston').warn(`[analytics] ${e.message}`); }
+  res.status(204).end();
+});
 router.post('/track', trackLimiter, validate(Joi.object({
   order_number: Joi.string().trim().max(64).required(),
   contact: Joi.string().trim().max(150).required(),
