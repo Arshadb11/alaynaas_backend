@@ -129,7 +129,7 @@ function LineChart({ title, total, data, format }) {
         <div className="mt-3 max-h-56 overflow-y-auto">
           <table className="w-full text-sm">
             <thead><tr className="text-left text-xs text-surface-500"><th className="py-1 font-medium">Day</th><th className="py-1 font-medium text-right">Value</th></tr></thead>
-            <tbody>{data.map((d) => <tr key={d.day} className="border-t border-surface-100 dark:border-surface-800"><td className="py-1">{shortDay(d.day)}</td><td className="py-1 text-right tabular-nums">{format(d.v)}</td></tr>)}</tbody>
+            <tbody>{data.map((d) => <tr key={d.day} className="border-t border-surface-100 dark:border-surface-800"><td className="py-1 text-surface-700 dark:text-surface-300">{shortDay(d.day)}</td><td className="py-1 text-right tabular-nums text-surface-700 dark:text-surface-300">{format(d.v)}</td></tr>)}</tbody>
           </table>
         </div>
       ) : (
@@ -357,9 +357,9 @@ function Reports() {
                       {d.products.map((r) => (
                         <tr key={r.id} className="border-t border-surface-100 dark:border-surface-800">
                           <td className="py-1.5 pr-2 text-surface-800 dark:text-surface-200 truncate max-w-[160px]" title={r.label}>{r.label}</td>
-                          <td className="py-1.5 text-right tabular-nums">{int(r.views)}</td>
-                          <td className="py-1.5 text-right tabular-nums">{int(r.carts)}</td>
-                          <td className="py-1.5 text-right tabular-nums" title={aed(r.revenue)}>{int(r.units)}</td>
+                          <td className="py-1.5 text-right tabular-nums text-surface-700 dark:text-surface-300">{int(r.views)}</td>
+                          <td className="py-1.5 text-right tabular-nums text-surface-700 dark:text-surface-300">{int(r.carts)}</td>
+                          <td className="py-1.5 text-right tabular-nums text-surface-700 dark:text-surface-300" title={aed(r.revenue)}>{int(r.units)}</td>
                         </tr>
                       ))}
                     </tbody>
