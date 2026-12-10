@@ -561,6 +561,7 @@ class StoreService {
       atelier_samples,
       coupon_code,
       lang,
+      draft_token,
     } = orderData;
     if (coupon_code) await couponService.ensureSchema();
     // Before the transaction: adding a column inside one would commit it early
@@ -840,6 +841,9 @@ class StoreService {
       await conn.commit();
 
       await require('./order-email.service').queue(orderId, 'placed');
+      // Abandoned-cart drafts of this shopper become "ordered" (or "recovered" if we had reminded them)
+      await require('./abandoned.service').closeForOrder({ token: draft_token, email: customer.email, phone: customer.phone, orderNumber })
+        .catch((e) => require('../config/winston').warn(`[abandoned] ${e.message}`));
 
       if (sampleSet) {
         await require('./atelier.service').markSamplesOrdered(sampleSet.id, orderId, orderNumber).catch(() => {});

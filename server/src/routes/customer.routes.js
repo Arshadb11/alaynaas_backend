@@ -95,6 +95,18 @@ router.use('/account', account);
 // First-party analytics events from the storefront (see analytics.service.js). Always answers 204.
 const collectLimiter = limiter(240, 1, 'Too many requests.');
 // "/activity" is the main path (ad blockers often block anything named "collect"); "/collect" kept for old pages
+// Checkout drafts for abandoned-cart follow-up (saved once an email or phone is typed)
+const draftLimiter = limiter(60, 10, 'Too many requests.');
+router.post('/checkout-draft', draftLimiter, validate(Joi.object({
+  token: Joi.string().hex().length(32).allow('', null).optional(),
+  name: Joi.string().trim().max(150).allow('').optional(),
+  email: Joi.string().trim().max(150).allow('').optional(),
+  phone: Joi.string().trim().max(30).allow('').optional(),
+  lang: Joi.string().valid('en', 'ar').optional(),
+  items: Joi.array().max(30).items(Joi.object().unknown(true)).required(),
+}), 'body'), ok((req) => require('../services/abandoned.service').saveDraft(req.body)));
+router.get('/checkout-draft/:token', trackLimiter, ok((req) => require('../services/abandoned.service').getDraftItems(req.params.token)));
+
 router.post(['/activity', '/collect'], collectLimiter, async (req, res) => {
   try { await require('../services/analytics.service').collect(req.body || {}, req); } catch (e) { require('../config/winston').warn(`[analytics] ${e.message}`); }
   res.status(204).end();

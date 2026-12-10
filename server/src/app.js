@@ -37,6 +37,7 @@ app.get('/api/cron/trash-purge', async (req, res) => {
   const staleUploads = await require('./services/storage.service').purgeIncoming().catch(() => 0);
   // Analytics: events older than 25 months, live rows older than 2 days
   await require('./services/analytics.service').purge().catch(() => {});
+  await require('./services/abandoned.service').purge().catch(() => {});
   res.json({ ok: true, staleUploads });
 });
 
@@ -102,6 +103,7 @@ app.use('/api/fragrance', fragranceRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/customers', require('./routes/customers.routes'));
 app.use('/api/analytics', require('./routes/analytics.routes'));
+app.use('/api/abandoned-carts', require('./routes/abandoned.routes'));
 // Customer accounts + order tracking (personal data: never cached)
 app.use('/api/store', (req, res, next) => {
   if (req.path.startsWith('/account') || req.path === '/track') res.set('Cache-Control', 'no-store');
