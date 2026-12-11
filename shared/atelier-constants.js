@@ -13,7 +13,7 @@
 const ATELIER_STATUSES = ['created', 'reserved', 'contacted', 'ordered', 'gift_given', 'archived'];
 
 // How many samples a set holds
-const ATELIER_SAMPLE_COUNT = 6;
+const ATELIER_SAMPLE_COUNT = 5;
 
 // Sample formats. `size` is written on the order line (order_items.size_name), which also tells
 // the stock code that the line is a free sample and never touches shop stock.

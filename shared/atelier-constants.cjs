@@ -2,7 +2,7 @@
  * ATELIER CONSTANTS — CommonJS copy of atelier-constants.js for the server. Keep both in sync.
  */
 const ATELIER_STATUSES = ['created', 'reserved', 'contacted', 'ordered', 'gift_given', 'archived'];
-const ATELIER_SAMPLE_COUNT = 6;
+const ATELIER_SAMPLE_COUNT = 5;
 const ATELIER_SAMPLE_KINDS = {
   vial: { size: '2ml sample', en: '2ml vial', ar: 'قارورة 2 مل' },
   bakhoor: { size: '1 pc sample', en: '1 piece of bakhoor', ar: 'قطعة بخور واحدة' },

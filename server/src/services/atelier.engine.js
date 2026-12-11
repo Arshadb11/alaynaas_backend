@@ -406,10 +406,10 @@ const whyText = (why) => {
 };
 
 /* ═══════════════ The sample set: the game's result ═══════════════
- * Six samples chosen purely from the answers, out of one pool:
+ * Five 2ml perfume samples chosen purely from the answers:
  *   perfumes (Perfumes category, never oils, exclusives or discovery sets) as a 2ml vial,
  *   bakhoor as one piece, oud ma'attar as two pieces.
- * There is no fixed mix: six perfumes, or perfumes with bakhoor and ma'attar, whatever fits best.
+ * Bakhoor and oud ma'attar are no longer sampled (decided 2026-12-11).
  */
 const SAMPLE_HOW = {
   vial: { en: 'Spray once on the wrist, wait a minute and smell it again: perfume opens slowly on skin.', ar: 'رشّة واحدة على المعصم، انتظر دقيقة ثم شمّه من جديد: العطر يتفتح على البشرة ببطء.' },
@@ -469,14 +469,16 @@ function sampleSet(a, products, count = 6) {
 }
 
 /** The intro line of a set, in the guest's words. */
-function setStory(a, name) {
+const COUNT_WORD = { 4: ['four', 'الأربع'], 5: ['five', 'الخمس'], 6: ['six', 'الست'] };
+function setStory(a, name, count = 5) {
+  const n = COUNT_WORD[count] || [String(count), String(count)];
   const mood = (a.mood || []).find((m) => W.mood[m]) || 'majestic';
   const place = W.place[a.place] ? a.place : 'desert';
   const who = WHO_TEXT[a.who] || WHO_TEXT.self;
   const occ = OCCASION_LINE[a.occasion] || OCCASION_LINE.special;
   return {
-    en: `${name.en} is the scent profile we read for ${who[0]}, ${PLACE_LINE[place][0]}. These six samples ${MOOD_LINE[mood][0]}, each in its own way, ${occ[0]}. Try them one by one and keep the one that feels like you.`,
-    ar: `«${name.ar}» هو الملف العطري الذي قرأناه ${who[1]}، ${PLACE_LINE[place][1]}. هذه العينات الست ${MOOD_LINE[mood][1]}، كلٌّ على طريقتها، ${occ[1]}. جرّبها واحدة تلو الأخرى واحتفظ بالتي تشبهك.`,
+    en: `${name.en} is the scent profile we read for ${who[0]}, ${PLACE_LINE[place][0]}. These ${n[0]} samples ${MOOD_LINE[mood][0]}, each in its own way, ${occ[0]}. Try them one by one and keep the one that feels like you.`,
+    ar: `«${name.ar}» هو الملف العطري الذي قرأناه ${who[1]}، ${PLACE_LINE[place][1]}. هذه العينات ${n[1]} ${MOOD_LINE[mood][1]}، كلٌّ على طريقتها، ${occ[1]}. جرّبها واحدة تلو الأخرى واحتفظ بالتي تشبهك.`,
   };
 }
 

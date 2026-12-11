@@ -21,8 +21,10 @@ const {
 
 const err = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const SIZES = ['30', '50', '100'];
-const GIFT_EN = 'Your six samples are free. Order them and you only pay for delivery.';
-const GIFT_AR = 'عيناتك الست مجانية. اطلبها وادفع رسوم التوصيل فقط.';
+const GIFT_EN = 'Your five samples are complimentary. Order them and try them at home.';
+const GIFT_AR = 'عيناتك الخمس هدية منا. اطلبها وجرّبها في البيت.';
+const SIX_GIFT_EN = 'Your six samples are free. Order them and you only pay for delivery.';
+const SIX_GIFT_AR = 'عيناتك الست مجانية. اطلبها وادفع رسوم التوصيل فقط.';
 const FOUR_GIFT_EN = 'Leave your name and WhatsApp to claim your four samples and your finishing touch. At our stand we hand them to you right away; online, we message you to arrange them.';
 const FOUR_GIFT_AR = 'اترك اسمك ورقم واتساب لتحصل على عيناتك الأربع ولمستك الأخيرة. في جناحنا نسلّمها لك فورًا، وعبر الموقع نراسلك لترتيبها.';
 const RITUAL_GIFT_EN = 'Order your whole ritual and we add complimentary 2ml samples to your parcel.';
@@ -39,8 +41,8 @@ const SETTINGS = [
 ];
 // Earlier offer texts (custom formula, Crown Ritual, four samples) move to the current text unless the team edited them
 const OLD_GIFT = {
-  atelier_gift_en: [['Reserve your formula and receive a complimentary discovery set of four 2ml fragrances.', RITUAL_GIFT_EN, FOUR_GIFT_EN], GIFT_EN],
-  atelier_gift_ar: [['احجز تركيبتك واحصل مجانًا على مجموعة استكشاف من أربعة عطور بحجم 2 مل.', RITUAL_GIFT_AR, FOUR_GIFT_AR], GIFT_AR],
+  atelier_gift_en: [['Reserve your formula and receive a complimentary discovery set of four 2ml fragrances.', RITUAL_GIFT_EN, FOUR_GIFT_EN, SIX_GIFT_EN], GIFT_EN],
+  atelier_gift_ar: [['احجز تركيبتك واحصل مجانًا على مجموعة استكشاف من أربعة عطور بحجم 2 مل.', RITUAL_GIFT_AR, FOUR_GIFT_AR, SIX_GIFT_AR], GIFT_AR],
 };
 
 let ready = null;
@@ -125,7 +127,7 @@ const productView = (p) => p && ({
 });
 
 /** The set as saved with the creation: what the team sends or hands over, even if the catalog changes later. */
-const SET_VERSION = 2; // 2 = six samples of any kind (1 = four perfumes + a finish)
+const SET_VERSION = 3; // 3 = five perfume vials (2 = six of any kind, 1 = four perfumes + a finish)
 function snapshotOf({ samples }) {
   return {
     v: SET_VERSION,
@@ -215,7 +217,7 @@ class AtelierService {
     return {
       ...view,
       formula,
-      story: setStory(answers, view.formula.name),
+      story: setStory(answers, view.formula.name, set.samples.length),
       samples: set.samples.map((s) => ({ ...s, format: { en: formatOf(s.kind).en, ar: formatOf(s.kind).ar }, product: refresh(s.product, items) })),
     };
   }
@@ -223,7 +225,8 @@ class AtelierService {
   /** The creation's saved set; older creations (other set versions) get today's six-sample set, saved for next time. */
   async _set(row, items) {
     const formula = parse(row.formula);
-    if (formula.set?.v === SET_VERSION) return formula.set;
+    // Current set, or samples already ordered / handed over: keep what the customer was promised
+    if (formula.set?.v === SET_VERSION || (formula.set && (row.samples_order_id || ['ordered', 'gift_given'].includes(row.status)))) return formula.set;
     formula.set = snapshotOf(sampleSet(parse(row.answers), items || await catalog(), ATELIER_SAMPLE_COUNT));
     await db.query('UPDATE atelier_creations SET formula = ? WHERE id = ?', [JSON.stringify(formula), row.id]);
     return formula.set;
