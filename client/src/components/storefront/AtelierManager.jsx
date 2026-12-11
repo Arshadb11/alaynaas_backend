@@ -18,7 +18,7 @@ import { HiOutlineSave, HiOutlineTrash, HiOutlineSparkles, HiOutlineExternalLink
  * Each guest is listed below with the exact samples to send or hand over.
  */
 
-const KEYS = ['atelier_enabled', 'atelier_gift_en', 'atelier_gift_ar'];
+const KEYS = ['atelier_enabled', 'atelier_gift_en', 'atelier_gift_ar', 'atelier_samples_delivery'];
 
 const inputCls = 'w-full px-3 py-2 rounded-lg text-sm border border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900 text-surface-900 dark:text-surface-100 disabled:opacity-60';
 const labelCls = 'block text-[11px] uppercase tracking-wider text-surface-500 mb-1';
@@ -90,6 +90,9 @@ function Settings({ canUpdate }) {
         </Field>
         <Field label="Free samples offer (Arabic)">
           <input className={`${inputCls} font-arabic`} dir="rtl" disabled={!canUpdate} value={v.atelier_gift_ar} onChange={set('atelier_gift_ar')} />
+        </Field>
+        <Field label="Delivery fee for free samples (AED)" hint="Charged when the bag holds only the free samples. With paid products, the normal delivery rules apply.">
+          <input className={`${inputCls} max-w-[160px]`} type="number" min="0" step="1" disabled={!canUpdate} value={v.atelier_samples_delivery} onChange={set('atelier_samples_delivery')} />
         </Field>
       </div>
     </div>

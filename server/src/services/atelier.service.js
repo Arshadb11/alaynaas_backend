@@ -35,6 +35,7 @@ const SETTINGS = [
   ['atelier_price_100', '', 'string', 'Atelier price for 100ml (AED, empty hides the size)'],
   ['atelier_gift_en', GIFT_EN, 'string', 'Atelier: the free samples offer (English)'],
   ['atelier_gift_ar', GIFT_AR, 'string', 'Atelier: the free samples offer (Arabic)'],
+  ['atelier_samples_delivery', '18', 'string', 'Atelier: delivery fee (AED) for an order of free samples only'],
 ];
 // Earlier offer texts (custom formula, Crown Ritual, four samples) move to the current text unless the team edited them
 const OLD_GIFT = {
@@ -71,6 +72,9 @@ function ensureSchema() {
       // The order that took this creation's free samples (one set per creation)
       const col = await db.query("SHOW COLUMNS FROM atelier_creations LIKE 'samples_order_id'");
       if (!col.length) await db.query('ALTER TABLE atelier_creations ADD COLUMN samples_order_id INT NULL DEFAULT NULL');
+      // Readable result links are longer than the old AL-XXXXX codes
+      const codeCol = await db.query("SHOW COLUMNS FROM atelier_creations LIKE 'code'");
+      if (codeCol.length && /varchar\((\d+)\)/i.test(codeCol[0].Type) && Number(RegExp.$1) < 64) await db.query('ALTER TABLE atelier_creations MODIFY code VARCHAR(64) NOT NULL');
       for (const [key, value, type, description] of SETTINGS) {
         await db.query(
           'INSERT IGNORE INTO system_settings (`group`, `key`, `value`, `type`, `is_public`, `description`) VALUES (?, ?, ?, ?, 1, ?)',
@@ -135,12 +139,20 @@ const refresh = (saved, items) => {
   return now ? productView(now) : saved;
 };
 
-const newCode = () => {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+/**
+ * Result link code, readable: the result's name plus a short random ending, e.g. "majesty-of-the-shore-k7m2".
+ * (Older results use "AL-XXXXX"; both keep working.)
+ */
+const newCode = (nameEn) => {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'; // no 0/o/1/i/l
   let s = '';
-  crypto.randomBytes(5).forEach((b) => { s += alphabet[b % alphabet.length]; });
-  return `AL-${s}`;
+  crypto.randomBytes(4).forEach((b) => { s += alphabet[b % alphabet.length]; });
+  const slug = String(nameEn || 'my-scent').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/g, '') || 'my-scent';
+  return `${slug}-${s}`;
 };
+/** Old codes are upper case ("AL-XXXXX"), new ones lower case. */
+const normCode = (c) => { const v = String(c || '').trim(); return /^al-[a-z0-9]{5}$/i.test(v) ? v.toUpperCase() : v.toLowerCase(); };
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 
 /** Keep only known answer values (the engine never sees free input except the label name). */
@@ -177,7 +189,7 @@ class AtelierService {
     formula.set = snapshotOf(sampleSet(a, await catalog(), ATELIER_SAMPLE_COUNT));
     const label = String(label_name || '').replace(/[<>]/g, '').trim().slice(0, 40) || null;
     for (let i = 0; i < 4; i++) {
-      const code = newCode();
+      const code = newCode(formula.name && formula.name.en);
       try {
         await db.query(
           'INSERT INTO atelier_creations (code, seed, lang, answers, formula, label_name, ip) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -193,7 +205,7 @@ class AtelierService {
 
   async get(code) {
     await ensureSchema();
-    const [row] = await db.query('SELECT * FROM atelier_creations WHERE code = ? AND status <> ?', [String(code).toUpperCase(), 'archived']);
+    const [row] = await db.query('SELECT * FROM atelier_creations WHERE code = ? AND status <> ?', [normCode(code), 'archived']);
     if (!row) throw err('Creation not found', 404);
     const view = publicView(row);
     const answers = parse(row.answers);
@@ -223,7 +235,7 @@ class AtelierService {
    */
   async samplesForOrder(code, phone) {
     await ensureSchema();
-    const [row] = await db.query('SELECT * FROM atelier_creations WHERE code = ?', [String(code || '').toUpperCase()]);
+    const [row] = await db.query('SELECT * FROM atelier_creations WHERE code = ?', [normCode(code)]);
     if (!row || row.status === 'archived') throw err('These samples are no longer available. Play the Atelier again to get a new set.');
     if (row.samples_order_id) throw err('The free samples of this result were already ordered.');
     const digits = String(phone || '').replace(/\D/g, '').slice(-9);
@@ -259,7 +271,7 @@ class AtelierService {
 
   async reserve(code, { name, phone, email, size }) {
     await ensureSchema();
-    const [row] = await db.query('SELECT id, status FROM atelier_creations WHERE code = ?', [String(code).toUpperCase()]);
+    const [row] = await db.query('SELECT id, status FROM atelier_creations WHERE code = ?', [normCode(code)]);
     if (!row || row.status === 'archived') throw err('Creation not found', 404);
     await db.query(
       `UPDATE atelier_creations SET name = ?, phone = ?, email = ?, size = ?,

@@ -80,7 +80,7 @@ const createOrderBodySchema = Joi.object({
   totals: Joi.object().optional(), // Recalculated server-side from DB
   atelier_code: Joi.string().trim().allow('', null).optional(), // ignored: sent by carts from the retired Crown Ritual
   // The free Atelier sample set of this result code (lines are rebuilt server-side; only delivery is charged)
-  atelier_samples: Joi.string().trim().pattern(/^AL-[A-Z0-9]{5}$/i).allow('', null).optional(),
+  atelier_samples: Joi.string().trim().pattern(/^(AL-[A-Z0-9]{5}|[a-z0-9-]{6,64})$/i).allow('', null).optional(),
   coupon_code: Joi.string().trim().max(40).allow('', null).optional(), // re-checked server-side in the order transaction
   lang: Joi.string().valid('en', 'ar').optional(), // language of the customer's emails
   draft_token: Joi.string().hex().length(32).allow('', null).optional(), // closes the abandoned-cart draft
@@ -175,7 +175,7 @@ const reserveLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false,
   message: { success: false, error: 'Too many requests. Please try again later.' },
 });
-const atelierCodeSchema = Joi.object({ code: Joi.string().trim().pattern(/^AL-[A-Z0-9]{5}$/i).required() });
+const atelierCodeSchema = Joi.object({ code: Joi.string().trim().pattern(/^(AL-[A-Z0-9]{5}|[a-z0-9-]{6,64})$/i).required() });
 const atelierComposeSchema = Joi.object({
   answers: Joi.object().required(),
   label_name: Joi.string().trim().max(40).allow('').optional(),

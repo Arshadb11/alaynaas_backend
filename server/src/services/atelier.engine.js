@@ -424,8 +424,8 @@ const KIND_TAGS = {
 const sampleKind = (p) => {
   const role = ROLE(p.category_slug);
   if (role === 'signature') return /\b(oil|dehn|dhn|attar|mukhallat)\b/i.test(`${p.name} ${p.slug}`) ? null : 'vial';
-  if (role === 'finish') return /ma-?attar/.test(String(p.category_slug).toLowerCase()) ? 'maattar' : 'bakhoor';
-  return null; // oils, exclusives, discovery sets: never sampled
+  // Perfume 2ml vials only (decided 2026-12-11): bakhoor, oud ma'attar, oils, exclusives and sets are never sampled
+  return null;
 };
 const familyOf = (p) => (p.families || [])[0] || 'other';
 

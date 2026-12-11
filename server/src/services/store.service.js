@@ -707,7 +707,18 @@ class StoreService {
       const applied = coupon_code
         ? await couponService.evaluate(coupon_code, verifiedItems.map((i) => ({ product_id: i.product_id, unit_price: i.unit_price, quantity: i.quantity })), { phone: customer.phone, conn, lock: true })
         : null;
-      const shippingFee = applied?.free_shipping || subtotal >= SHIPPING_FREE_OVER ? 0.000 : DEFAULT_SHIPPING_FEE;
+      // Free Atelier samples on their own: the sample delivery fee (Admin > Storefront > Atelier, default AED 18)
+      let SAMPLES_ONLY_FEE = 18;
+      if (sampleSet && !verifiedItems.length) {
+        try {
+          const [r] = await db.query("SELECT `value` FROM system_settings WHERE `key` = 'atelier_samples_delivery'");
+          const n = parseFloat(r?.value);
+          if (Number.isFinite(n) && n >= 0) SAMPLES_ONLY_FEE = n;
+        } catch { /* keep default */ }
+      }
+      const shippingFee = applied?.free_shipping ? 0.000
+        : sampleSet && !verifiedItems.length ? SAMPLES_ONLY_FEE
+          : subtotal >= SHIPPING_FREE_OVER ? 0.000 : DEFAULT_SHIPPING_FEE;
 
       const discountAmount = Math.min(subtotal, applied?.discount || 0);
       const taxPercentage = parseFloat(country.tax_percentage) || 5.00;
