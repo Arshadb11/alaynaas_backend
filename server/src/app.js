@@ -82,6 +82,9 @@ const { ensureVariantStockSchema } = require('./services/variantStock');
 app.use('/api', (req, res, next) => {
   ensureVariantStockSchema().then(() => next(), (e) => next(e));
 });
+// One-time SKU clean-up (ALY-EDP-001 style); a no-op once it has run (see jobs/skuMigration.js)
+const skuMigration = require('./jobs/skuMigration');
+app.use('/api', (req, res, next) => { skuMigration.runOnce().then(() => next()); });
 
 // ── API Routes ──────────────────────────────────────────
 app.use('/api/auth', authRoutes);
