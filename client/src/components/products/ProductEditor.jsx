@@ -775,7 +775,7 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
                 {productId ? `Edit Product — ${form.name || 'Perfume'}` : isCloning ? 'Duplicate Product' : 'New Perfume Product'}
               </h2>
               <p className="text-[11px] sm:text-xs text-surface-500 dark:text-surface-400 truncate">
-                Alaynaa's Parfums luxury fragrance catalog management
+                Alaynaa's Perfumes luxury fragrance catalog management
               </p>
             </div>
           </div>
@@ -2073,7 +2073,7 @@ export default function ProductEditor({ productId, cloneFromId = null, isOpen, o
                             </div>
                             <input
                               type="text"
-                              placeholder={`e.g. ${form.name || 'Perfume'} | Alaynaa's Parfums ${activeSeoCountry.country_name}`}
+                              placeholder={`e.g. ${form.name || 'Perfume'} | Alaynaa's Perfumes ${activeSeoCountry.country_name}`}
                               value={activeSeoCountry.seo_title || ''}
                               onChange={(e) => updateCountrySeo(activeSeoCountry.country_id, 'seo_title', e.target.value)}
                               className="input-field text-xs"

@@ -755,7 +755,7 @@ export default function CreateOrderModal({ isOpen, onClose, onOrderCreated = () 
                       maxLength={50}
                       value={formData.gift_engraving_text}
                       onChange={(e) => setFormData((p) => ({ ...p, gift_engraving_text: e.target.value }))}
-                      placeholder="e.g. With Royal Regards - Alaynaa's Parfums"
+                      placeholder="e.g. With Royal Regards - Alaynaa's Perfumes"
                       className="w-full p-2.5 text-xs font-serif italic rounded-xl bg-white dark:bg-surface-850 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-100"
                     />
                     {formData.gift_engraving_text && (

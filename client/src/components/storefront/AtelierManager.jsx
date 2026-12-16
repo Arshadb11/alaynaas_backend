@@ -104,7 +104,7 @@ function waLink(item) {
   const name = item.formula?.name || {};
   const text = item.lang === 'ar'
     ? `مرحبًا ${item.name}، معك عطور عاليناء. شكرًا لمشاركتك في الأتيليه «${name.ar}» (${item.code}). عيناتك الأربع ولمستك الأخيرة جاهزة، متى يناسبك أن نرسلها؟`
-    : `Hello ${item.name}, this is ALAYNAA'S Parfums. Thank you for playing the Atelier, "${name.en}" (${item.code}). Your four samples and your finishing touch are ready. When would suit you to receive them?`;
+    : `Hello ${item.name}, this is ALAYNAA'S Perfumes. Thank you for playing the Atelier, "${name.en}" (${item.code}). Your four samples and your finishing touch are ready. When would suit you to receive them?`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 

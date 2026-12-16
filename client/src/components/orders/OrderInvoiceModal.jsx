@@ -477,7 +477,7 @@ export function generateInvoicePrintHtml(invoice) {
     <table class="header-table">
       <tr>
         <td style="vertical-align: top; text-align: left;">
-          <div class="brand-title">${invoice.seller?.company_name || 'Alaynaa\'s Parfums'}</div>
+          <div class="brand-title">${invoice.seller?.company_name || 'Alaynaa\'s Perfumes'}</div>
           <div class="brand-arabic" dir="rtl">${invoice.seller?.company_name_ar || 'أحمد المغربي للعطور ذ.م.م'}</div>
           <div class="seller-meta">
             ${invoice.seller?.address || ''}<br>
@@ -579,7 +579,7 @@ export function generateInvoicePrintHtml(invoice) {
     <!-- Footer -->
     <div class="invoice-footer">
       <div class="compliance-text">
-        Alaynaa's Parfums · Certified Luxury Fragrance Formulation<br>
+        Alaynaa's Perfumes · Certified Luxury Fragrance Formulation<br>
         FTA TRN: <strong>${invoice.seller?.tax_registration_number || '100234892100003'}</strong> · Official Tax Invoice
       </div>
       <div class="signatory-box">
@@ -750,7 +750,7 @@ export default function OrderInvoiceModal({ orderId, isOpen, onClose }) {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b-2 border-surface-900 dark:border-surface-700 print:border-black">
                 <div>
                   <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-surface-950 dark:text-white print:text-black">
-                    Alaynaa's Parfums
+                    Alaynaa's Perfumes
                   </h1>
                   <p className="font-arabic text-sm text-surface-600 dark:text-surface-400 print:text-gray-700 mt-0.5" dir="rtl">
                     أحمد المغربي للعطور ذ.م.م
@@ -981,7 +981,7 @@ export default function OrderInvoiceModal({ orderId, isOpen, onClose }) {
                 <div className="flex items-center gap-2 text-[10px] text-surface-400 print:text-gray-600">
                   <HiOutlineShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
                   <span>
-                    Alaynaa's Parfums · Certified Luxury Fragrance Formulation · FTA TRN Compliant
+                    Alaynaa's Perfumes · Certified Luxury Fragrance Formulation · FTA TRN Compliant
                   </span>
                 </div>
 

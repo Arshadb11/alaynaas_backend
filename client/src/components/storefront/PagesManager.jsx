@@ -3,7 +3,7 @@ import api from '../../services/api';
 import { toast } from '../ui/Toast';
 import { usePermission } from '../../hooks/usePermission';
 import { useBranding } from '../../context/BrandingContext';
-import { HiOutlineSave, HiOutlinePlus, HiOutlineTrash, HiOutlineExternalLink } from 'react-icons/hi';
+import { HiOutlineSave, HiOutlinePlus, HiOutlineTrash, HiOutlineExternalLink, HiOutlineRefresh } from 'react-icons/hi';
 
 /**
  * PAGES MANAGER (Storefront sub-module)
@@ -87,6 +87,18 @@ function PolicyValues({ canUpdate }) {
   };
 
   const set = (k) => (e) => setV((s) => ({ ...s, [k]: e.target.value }));
+  const [pinging, setPinging] = useState(false);
+  const notifyEngines = async () => {
+    try {
+      setPinging(true);
+      const { data } = await api.post('/settings/indexnow');
+      toast.success(data.message || 'Pages sent to search engines');
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Could not reach the search engines. Try again later.');
+    } finally {
+      setPinging(false);
+    }
+  };
   return (
     <div className={cardCls}>
       <div className="flex items-center justify-between mb-3">
@@ -139,6 +151,18 @@ function SeoDefaults({ canUpdate }) {
     }
   };
   const set = (k) => (e) => setV((s) => ({ ...s, [k]: e.target.value }));
+  const [pinging, setPinging] = useState(false);
+  const notifyEngines = async () => {
+    try {
+      setPinging(true);
+      const { data } = await api.post('/settings/indexnow');
+      toast.success(data.message || 'Pages sent to search engines');
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Could not reach the search engines. Try again later.');
+    } finally {
+      setPinging(false);
+    }
+  };
   return (
     <div className={cardCls}>
       <div className="flex items-center justify-between mb-3">
@@ -170,6 +194,19 @@ function SeoDefaults({ canUpdate }) {
           <Field label="Google Search Console token"><input className={inputCls} disabled={!canUpdate} value={v.tracking_google_verification} onChange={set('tracking_google_verification')} placeholder="content value of the meta tag" /></Field>
           <Field label="Bing Webmaster token"><input className={inputCls} disabled={!canUpdate} value={v.tracking_bing_verification} onChange={set('tracking_bing_verification')} placeholder="msvalidate.01 value" /></Field>
         </div>
+      </div>
+      <div className="mt-5 pt-4 border-t border-surface-200 dark:border-surface-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h4 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Instant indexing (IndexNow)</h4>
+          <p className="text-xs text-surface-500">Bing, Yandex and the AI search tools that use Bing are told automatically when you save a product, category, journal article or page. Use this button after big changes to send every page at once.</p>
+        </div>
+        {canUpdate && (
+          <button type="button" onClick={notifyEngines} disabled={pinging}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-surface-300 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 transition shrink-0">
+            <HiOutlineRefresh className={`w-4 h-4 text-primary-500 ${pinging ? 'animate-spin' : ''}`} />
+            <span>{pinging ? 'Sending…' : 'Send all pages now'}</span>
+          </button>
+        )}
       </div>
     </div>
   );

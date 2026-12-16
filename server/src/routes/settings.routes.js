@@ -27,5 +27,13 @@ router.get('/system/metrics', requirePermission('settings.read'), settingsContro
 
 // ── Email / Notifications Test ─────────────────────────────
 router.post('/email/test', requirePermission('settings.update'), settingsController.testSmtp);
+// Tell Bing & co. about every page in the sitemap (IndexNow)
+router.post('/indexnow', requirePermission('settings.update'), async (req, res, next) => {
+  try {
+    const r = await require('../services/indexnow.service').submitSitemap();
+    if (!r.ok) return res.status(502).json({ success: false, error: `Search engines did not accept the list (status ${r.status || 'no answer'}). Try again later.` });
+    res.json({ success: true, message: `${r.count} pages sent to Bing and other IndexNow search engines`, count: r.count });
+  } catch (e) { next(e); }
+});
 
 module.exports = router;

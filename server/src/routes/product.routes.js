@@ -4,6 +4,7 @@ const productController = require('../controllers/product.controller');
 const auth = require('../middleware/auth');
 const { requirePermission, requireAnyPermission } = require('../middleware/permission');
 const validate = require('../middleware/validate');
+const indexNow = require('../services/indexnow.service');
 
 const productSchema = Joi.object({
   name: Joi.string().min(2).max(255).required(),
@@ -166,26 +167,28 @@ router.post(
 const bulkIdsSchema = Joi.object({
   ids: Joi.array().items(Joi.number().integer().positive()).min(1).max(200).unique().required(),
 });
-router.post('/bulk/trash', requirePermission('products.delete'), validate(bulkIdsSchema), productController.bulkTrash);
-router.post('/bulk/restore', requirePermission('products.delete'), validate(bulkIdsSchema), productController.bulkRestore);
-router.post('/bulk/purge', requirePermission('products.delete'), validate(bulkIdsSchema), productController.bulkPurge);
+router.post('/bulk/trash', requirePermission('products.delete'), validate(bulkIdsSchema), indexNow.after('product'), productController.bulkTrash);
+router.post('/bulk/restore', requirePermission('products.delete'), validate(bulkIdsSchema), indexNow.after('product'), productController.bulkRestore);
+router.post('/bulk/purge', requirePermission('products.delete'), validate(bulkIdsSchema), indexNow.after('product'), productController.bulkPurge);
 
 // Product CRUD routes
 router.get('/', requirePermission('products.read'), productController.listProducts);
 router.get('/:id', requirePermission('products.read'), productController.getProduct);
-router.post('/', requirePermission('products.create'), validate(productSchema), productController.createProduct);
+router.post('/', requirePermission('products.create'), validate(productSchema), indexNow.after('product'), productController.createProduct);
 router.put(
   '/:id',
   requireAnyPermission(['products.update', 'products.update_content']),
   validate(productSchema),
+  indexNow.after('product'),
   productController.updateProduct
 );
 router.put(
   '/:id/pricing',
   requirePermission('products.update'),
   validate(updatePricingSchema),
+  indexNow.after('product'),
   productController.updatePricing
 );
-router.delete('/:id', requirePermission('products.delete'), productController.deleteProduct);
+router.delete('/:id', requirePermission('products.delete'), indexNow.after('product'), productController.deleteProduct);
 
 module.exports = router;

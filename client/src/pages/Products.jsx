@@ -875,7 +875,7 @@ export default function Products() {
                     ) : (
                       <div>
                         <span className="text-[11px] text-surface-400 font-medium">
-                          Alaynaa's Parfums
+                          Alaynaa's Perfumes
                         </span>
                       </div>
                     )}

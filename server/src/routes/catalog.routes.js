@@ -5,6 +5,7 @@ const auth = require('../middleware/auth');
 const { requirePermission } = require('../middleware/permission');
 const validate = require('../middleware/validate');
 const menuController = require('../controllers/menu.controller');
+const indexNow = require('../services/indexnow.service');
 
 const safeUrl = Joi.string().max(500).pattern(/^(\/(?!\/)|https?:\/\/)/i).allow(null, '');
 const menuItemSchema = Joi.object({
@@ -48,9 +49,9 @@ router.use(auth());
 // ── Categories ──────────────────────────────────────────
 router.get('/categories', requirePermission('categories.read'), catalogController.listCategories);
 router.get('/categories/:id', requirePermission('categories.read'), catalogController.getCategory);
-router.post('/categories', requirePermission('categories.manage'), validate(categorySchema), catalogController.createCategory);
-router.put('/categories/:id', requirePermission('categories.manage'), validate(categorySchema), catalogController.updateCategory);
-router.delete('/categories/:id', requirePermission('categories.manage'), catalogController.deleteCategory);
+router.post('/categories', requirePermission('categories.manage'), validate(categorySchema), indexNow.after('category'), catalogController.createCategory);
+router.put('/categories/:id', requirePermission('categories.manage'), validate(categorySchema), indexNow.after('category'), catalogController.updateCategory);
+router.delete('/categories/:id', requirePermission('categories.manage'), indexNow.after('category'), catalogController.deleteCategory);
 
 // ── Brands ──────────────────────────────────────────────
 router.get('/brands', requirePermission('brands.read'), catalogController.listBrands);

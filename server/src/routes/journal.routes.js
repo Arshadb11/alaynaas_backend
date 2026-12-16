@@ -5,6 +5,7 @@ const { requirePermission } = require('../middleware/permission');
 const validate = require('../middleware/validate');
 const { asyncHandler } = require('../middleware/errorHandler');
 const journalService = require('../services/journal.service');
+const indexNow = require('../services/indexnow.service');
 
 const schema = Joi.object({
   slug: Joi.string().max(160).allow('').optional(),
@@ -30,13 +31,13 @@ router.get('/', requirePermission('settings.read'), asyncHandler(async (req, res
 router.get('/:id', requirePermission('settings.read'), asyncHandler(async (req, res) => {
   res.json({ data: await journalService.getAdmin(parseInt(req.params.id, 10)) });
 }));
-router.post('/', requirePermission('settings.update'), validate(schema), asyncHandler(async (req, res) => {
+router.post('/', requirePermission('settings.update'), validate(schema), indexNow.after('journal'), asyncHandler(async (req, res) => {
   res.status(201).json({ data: await journalService.create(req.body, req.user.id, req) });
 }));
-router.put('/:id', requirePermission('settings.update'), validate(schema), asyncHandler(async (req, res) => {
+router.put('/:id', requirePermission('settings.update'), validate(schema), indexNow.after('journal'), asyncHandler(async (req, res) => {
   res.json({ data: await journalService.update(parseInt(req.params.id, 10), req.body, req.user.id, req) });
 }));
-router.delete('/:id', requirePermission('settings.update'), asyncHandler(async (req, res) => {
+router.delete('/:id', requirePermission('settings.update'), indexNow.after('journal'), asyncHandler(async (req, res) => {
   res.json(await journalService.remove(parseInt(req.params.id, 10), req.user.id, req));
 }));
 
