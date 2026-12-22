@@ -75,6 +75,9 @@ const createOrderBodySchema = Joi.object({
       name: Joi.string().optional(),
       variant: Joi.string().trim().max(50).allow(null, '').optional(), // e.g. '10ml' — price resolved server-side
       variant_key: Joi.string().trim().max(50).allow(null, '').optional(),
+      // Build-your-own set (e.g. Discovery Set): chosen perfume ids and box colour, validated server-side
+      set_picks: Joi.array().items(Joi.number().integer().positive()).max(12).optional(),
+      box: Joi.string().trim().max(20).allow(null, '').optional(),
     })
   ).min(0).required(),
   totals: Joi.object().optional(), // Recalculated server-side from DB

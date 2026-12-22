@@ -177,7 +177,7 @@ const TIMELINE_HIDE = /^(Tracking assigned:|Order placed via)/i;
 
 async function orderView(o) {
   const items = await db.query(
-    `SELECT oi.product_id, oi.product_name, oi.product_name_ar, oi.size_name, oi.image_url, oi.unit_price, oi.quantity, oi.line_total, p.slug
+    `SELECT oi.product_id, oi.product_name, oi.product_name_ar, oi.size_name, oi.image_url, oi.unit_price, oi.quantity, oi.line_total, oi.bundle_items_snapshot, p.slug
        FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? ORDER BY oi.id`,
     [o.id]
   );
@@ -214,6 +214,8 @@ async function orderView(o) {
     items: items.map((i) => ({
       product_id: i.product_id, slug: i.slug, name: i.product_name, name_ar: i.product_name_ar, size: i.size_name,
       image: i.image_url, price: Number(i.unit_price), qty: i.quantity, total: Number(i.line_total),
+      // what is inside a set: chosen perfumes and box (build-your-own sets)
+      contents: (() => { let x = i.bundle_items_snapshot; if (typeof x === 'string') { try { x = JSON.parse(x); } catch { x = null; } } return Array.isArray(x) ? x.map((c) => ({ name: c.name, name_ar: c.name_ar, size: c.size, qty: Number(c.quantity) || 1, box: !!c.box })) : undefined; })(),
     })),
     timeline: history.map((h) => ({
       status: h.new_status, at: h.created_at,

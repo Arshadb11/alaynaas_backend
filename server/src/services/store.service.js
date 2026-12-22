@@ -3,6 +3,7 @@ const loggerService = require('./logger.service');
 const couponService = require('./coupon.service');
 // Size variants (main size + optional 10ml) with per-size stock
 const { buildVariants, anyInStock, availableFor, is10ml, adjustLine } = require('./variantStock');
+const { builderFor } = require('../../../shared/set-constants.cjs');
 
 /**
  * STORE SERVICE (Public Customer Storefront)
@@ -280,6 +281,8 @@ class StoreService {
         price_10ml: prod.price_10ml !== null && prod.price_10ml !== undefined ? parseFloat(prod.price_10ml) : null,
         variants: buildVariants(prod.size_label, prod.price, prod.price_10ml, prod),
         in_stock: anyInStock(prod),
+        // Build-your-own set: cards send shoppers to the product page to choose its contents
+        has_builder: Boolean(builderFor(prod.slug)),
         currency: {
           code: country.currency_code,
           symbol: country.currency_symbol,
@@ -521,6 +524,8 @@ class StoreService {
       notes_pyramid: notesPyramid,
       olfactory_families: olfactoryFamilies,
       bundle_items: bundleItems,
+      // Build-your-own sets (e.g. the Discovery Set): rules for the picker, from shared/set-constants
+      builder: builderFor(product.slug),
       related_products: relatedProducts.map((rp) => ({
         ...rp,
         price: parseFloat(rp.price) || 0,
@@ -607,7 +612,7 @@ class StoreService {
 
         // Fetch product info
         const [prodRows] = await conn.execute(
-          `SELECT p.id, p.name, p.name_ar, p.sku, p.is_bundle, ps.name AS size_name,
+          `SELECT p.id, p.slug, p.name, p.name_ar, p.sku, p.is_bundle, ps.name AS size_name,
                   (SELECT url FROM product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS image_url
            FROM products p
            LEFT JOIN product_sizes ps ON ps.id = p.size_id
@@ -672,6 +677,45 @@ class StoreService {
           bundleSnapshot = bundleRows.length ? JSON.stringify(bundleRows) : null;
         }
 
+        // Build-your-own set (shared/set-constants): the shopper's perfumes and box colour.
+        // Each pick must be an active regular perfume with 10ml in stock; the set keeps its own price.
+        const builder = builderFor(prod.slug);
+        let setPicks = null;
+        if (builder) {
+          const bad = (msg) => Object.assign(new Error(msg), { statusCode: 400 });
+          const ids = (Array.isArray(rawItem.set_picks) ? rawItem.set_picks : []).map((x) => parseInt(x, 10)).filter((n) => n > 0);
+          const box = builder.boxes.find((b) => b.key === rawItem.box);
+          if (ids.length !== builder.picks) throw bad(`Choose ${builder.picks} perfumes for "${prod.name}"`);
+          if (!box) throw bad(`Choose a box colour for "${prod.name}"`);
+          const counts = ids.reduce((m, id) => m.set(id, (m.get(id) || 0) + 1), new Map());
+          const found = new Map();
+          for (const [pid, n] of counts) {
+            const [pr] = await conn.execute(
+              `SELECT p.id, p.name, p.name_ar, c.slug AS category_slug,
+                      (SELECT url FROM product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS image_url
+               FROM products p JOIN categories c ON c.id = p.category_id
+               WHERE p.id = ? AND p.status = 'active' AND p.deleted_at IS NULL`,
+              [pid]
+            );
+            const pick = pr[0];
+            if (!pick || pick.category_slug !== builder.pickCategory) throw bad(`One of the chosen perfumes can't go in "${prod.name}". Please choose again.`);
+            const [pp] = await conn.execute(
+              `SELECT price_10ml, stock_quantity, stock_10ml, is_available FROM product_country_pricing
+               WHERE product_id = ? AND country_id = ? FOR UPDATE`,
+              [pid, countryId]
+            );
+            const pc = pp[0];
+            if (!pc || !pc.is_available || !(parseFloat(pc.price_10ml) > 0)) throw bad(`"${pick.name}" is not available in ${builder.pickSize}`);
+            if (availableFor(pc, builder.pickSize) < n * quantity) throw bad(`"${pick.name}" (${builder.pickSize}) is out of stock. Please choose another perfume.`);
+            found.set(pid, pick);
+          }
+          setPicks = ids.map((id) => found.get(id));
+          bundleSnapshot = JSON.stringify([
+            ...setPicks.map((p) => ({ product_id: p.id, name: p.name, name_ar: p.name_ar, size: builder.pickSize, quantity: 1, image_url: p.image_url, pick: true })),
+            { name: box.en, name_ar: box.ar, size: 'Box', quantity: 1, box: box.key },
+          ]);
+        }
+
         verifiedItems.push({
           product_id: prod.id,
           product_name: prod.name,
@@ -683,8 +727,10 @@ class StoreService {
           cost_price: costPrice,
           quantity,
           line_total: lineTotal,
-          is_bundle: prod.is_bundle ? 1 : 0,
+          is_bundle: prod.is_bundle || builder ? 1 : 0,
           bundle_items_snapshot: bundleSnapshot,
+          set_picks: setPicks, // not stored as a column: used below to take the 10ml bottles out of stock
+          pick_size: builder ? builder.pickSize : null,
         });
       }
 
@@ -826,6 +872,13 @@ class StoreService {
 
         // Deduct inventory atomically (a 10ml line draws from the 10ml counter when it has one)
         await adjustLine(conn, { productId: item.product_id, countryId, sizeName: item.size_name, delta: -item.quantity });
+        // The perfumes chosen inside a build-your-own set come out of their own 10ml stock
+        for (const p of item.set_picks || []) {
+          await adjustLine(conn, {
+            productId: p.id, countryId, sizeName: item.pick_size, delta: -item.quantity, check: true,
+            onShort: () => `"${p.name}" (${item.pick_size}) just sold out. Please choose another perfume.`,
+          });
+        }
       }
 
       // 8b. Free Atelier samples: free lines from the sample stock (shop stock untouched)

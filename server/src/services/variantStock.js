@@ -88,4 +88,23 @@ function anyInStock(row) {
   return parseFloat(row.price_10ml) > 0 && hasOwn10mlStock(row) && (parseInt(row.stock_10ml, 10) || 0) > 0;
 }
 
-module.exports = { ensureVariantStockSchema, is10ml, isSampleLine, availableFor, stockColumn, adjustLine, buildVariants, anyInStock };
+/**
+ * Order rows for stock moves, plus one row per perfume chosen inside a build-your-own set
+ * (stored in bundle_items_snapshot with pick: true), so cancelling, returning or restoring an order
+ * moves the 10ml bottles too. Rows must include bundle_items_snapshot.
+ */
+function withSetPicks(rows) {
+  const out = [];
+  for (const r of rows || []) {
+    out.push(r);
+    let snap = r.bundle_items_snapshot;
+    if (typeof snap === 'string') { try { snap = JSON.parse(snap); } catch { snap = null; } }
+    if (!Array.isArray(snap)) continue;
+    for (const s of snap) {
+      if (s && s.pick && s.product_id) out.push({ product_id: s.product_id, quantity: (Number(s.quantity) || 1) * r.quantity, size_name: s.size || '10ml' });
+    }
+  }
+  return out;
+}
+
+module.exports = { ensureVariantStockSchema, is10ml, isSampleLine, availableFor, stockColumn, adjustLine, buildVariants, anyInStock, withSetPicks };

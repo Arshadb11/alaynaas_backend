@@ -87,7 +87,7 @@ async function loadOrder(orderId) {
   const [order] = await db.query('SELECT * FROM orders WHERE id = ?', [orderId]);
   if (!order) return null;
   const items = await db.query(
-    'SELECT product_name, product_name_ar, size_name, image_url, unit_price, quantity, line_total, is_bundle FROM order_items WHERE order_id = ? ORDER BY id',
+    'SELECT product_name, product_name_ar, size_name, image_url, unit_price, quantity, line_total, is_bundle, bundle_items_snapshot FROM order_items WHERE order_id = ? ORDER BY id',
     [orderId]
   );
   let address = order.shipping_address;
@@ -104,6 +104,17 @@ const moneyText = (order, n) => money(order, n).replace(/<[^>]+>/g, '');
 
 const showSize = (s) => s && !/^(standard|set|default|one size)$/i.test(String(s).trim());
 
+/** What is inside a set line: the chosen perfumes (with size) and the box, e.g. "Formula 7 (10ml), ... · White box". */
+function setContents(i, ar) {
+  let snap = i.bundle_items_snapshot;
+  if (typeof snap === 'string') { try { snap = JSON.parse(snap); } catch { snap = null; } }
+  if (!Array.isArray(snap) || !snap.length) return '';
+  const name = (s) => (ar && s.name_ar) || s.name || '';
+  const picks = snap.filter((s) => !s.box).map((s) => `${name(s)}${s.size ? ` (${s.size})` : ''}${Number(s.quantity) > 1 ? ` x${s.quantity}` : ''}`);
+  const box = snap.find((s) => s.box);
+  return [picks.join(ar ? '، ' : ', '), box ? name(box) : ''].filter(Boolean).join(' · ');
+}
+
 function itemsHtml(order, items, t, end) {
   const ar = t === T.ar;
   return items.map((i) => `
@@ -114,6 +125,7 @@ function itemsHtml(order, items, t, end) {
       <td style="padding:14px 12px;border-bottom:1px solid ${LINE};vertical-align:top;font-size:14px;color:${INK}">
         <div style="font-weight:600">${esc((ar && i.product_name_ar) || i.product_name)}</div>
         <div style="color:${MUTED};font-size:12px;margin-top:3px">${showSize(i.size_name) ? `<span dir="ltr">${esc(i.size_name)}</span> &middot; ` : ''}${t.qty} ${num(i.quantity)}</div>
+        ${setContents(i, ar) ? `<div style="color:${MUTED};font-size:12px;margin-top:4px;line-height:1.5">${esc(setContents(i, ar))}</div>` : ''}
       </td>
       <td style="padding:14px 0;border-bottom:1px solid ${LINE};vertical-align:top;text-align:${end};font-size:14px;color:${INK};white-space:nowrap">${num(i.line_total) > 0 ? money(order, i.line_total) : t.free}</td>
     </tr>`).join('');
@@ -207,7 +219,7 @@ function render(kind, { order, items, address, support = '', note = '', lang }) 
   const text = [
     `${copy.title} (${t.order} ${order.order_number})`, '', t.dear(first), copy.body, '',
     ...(note ? [`${t.note}: ${note}`, ''] : []),
-    ...items.map((i) => `${(rtl && i.product_name_ar) || i.product_name}${showSize(i.size_name) ? ` (${i.size_name})` : ''} x${num(i.quantity)}  ${moneyText(order, i.line_total)}`),
+    ...items.map((i) => `${(rtl && i.product_name_ar) || i.product_name}${showSize(i.size_name) ? ` (${i.size_name})` : ''} x${num(i.quantity)}  ${moneyText(order, i.line_total)}${setContents(i, rtl) ? `\n   ${setContents(i, rtl)}` : ''}`),
     '', `${t.total}: ${moneyText(order, order.total_amount)}`,
     kind === 'shipped' && order.tracking_number ? `${t.tracking}: ${order.shipping_carrier || ''} ${order.tracking_number} ${order.tracking_url || ''}` : '',
     '', `${t.view}: ${viewUrl}`,

@@ -1,7 +1,7 @@
 const db = require('../config/db');
 const countryService = require('./country.service');
 const loggerService = require('./logger.service');
-const { adjustLine } = require('./variantStock');
+const { adjustLine, withSetPicks } = require('./variantStock');
 
 // State transition validation matrix
 // Allowed status changes live in shared/order-constants (same rules in the admin dropdown)
@@ -688,7 +688,8 @@ class OrderService {
       }
 
       // Fetch items for inventory synchronization
-      const [items] = await conn.execute('SELECT product_id, quantity, size_name FROM order_items WHERE order_id = ?', [orderId]);
+      const [rows] = await conn.execute('SELECT product_id, quantity, size_name, bundle_items_snapshot FROM order_items WHERE order_id = ?', [orderId]);
+      const items = withSetPicks(rows);
 
       // Deduct stock if transitioning from non-deducted to deducted
       const previouslyDeducted = ['confirmed', 'processing', 'packed', 'shipped', 'delivered'].includes(oldStatus);
@@ -945,8 +946,8 @@ class OrderService {
 
       // 3. Optional inventory restocking
       if (restock_items) {
-        const [items] = await conn.execute('SELECT product_id, quantity, size_name FROM order_items WHERE order_id = ?', [orderId]);
-        for (const item of items) {
+        const [rows] = await conn.execute('SELECT product_id, quantity, size_name, bundle_items_snapshot FROM order_items WHERE order_id = ?', [orderId]);
+        for (const item of withSetPicks(rows)) {
           await adjustLine(conn, { productId: item.product_id, countryId: order[0].country_id, sizeName: item.size_name, delta: item.quantity });
         }
       }
@@ -1143,8 +1144,8 @@ class OrderService {
    * Deduction fails with a clear error if stock is insufficient.
    */
   async _adjustStockForOrder(conn, order, direction) {
-    const [items] = await conn.execute('SELECT product_id, quantity, size_name FROM order_items WHERE order_id = ?', [order.id]);
-    for (const item of items) {
+    const [rows] = await conn.execute('SELECT product_id, quantity, size_name, bundle_items_snapshot FROM order_items WHERE order_id = ?', [order.id]);
+    for (const item of withSetPicks(rows)) {
       await adjustLine(conn, {
         productId: item.product_id, countryId: order.country_id, sizeName: item.size_name,
         delta: direction * item.quantity, check: direction < 0,
