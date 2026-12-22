@@ -5,7 +5,7 @@ import PermissionGate from '../components/ui/PermissionGate';
 import { toast } from '../components/ui/Toast';
 import Pagination from '../components/ui/Pagination';
 import CountryFlag from '../components/ui/CountryFlag';
-import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineShieldCheck, HiOutlineGlobeAlt, HiOutlineChevronDown } from 'react-icons/hi';
+import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineShieldCheck, HiOutlineGlobeAlt, HiOutlineChevronDown, HiOutlineBan, HiOutlineCheckCircle } from 'react-icons/hi';
 
 export default function Users() {
   const { user: currentUser } = useAuth();
@@ -81,6 +81,37 @@ export default function Users() {
       fetchUsers();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to create user');
+    }
+  };
+
+  // Edit user: name, email, role, optional new password, active
+  const [editForm, setEditForm] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const openEdit = (u) => {
+    setEditingUser(u);
+    setEditForm({ fullName: u.full_name || '', email: u.email || '', roleId: u.role_id, password: '', isActive: !!u.is_active });
+  };
+  const closeEdit = () => { setEditingUser(null); setEditForm(null); };
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editingUser || !editForm) return;
+    if (editForm.password && editForm.password.length < 8) { toast.warning('The new password needs at least 8 characters'); return; }
+    setSavingEdit(true);
+    try {
+      const body = { fullName: editForm.fullName.trim(), email: editForm.email.trim() };
+      if (editingUser.id !== currentUser?.id && editForm.roleId) body.roleId = Number(editForm.roleId);
+      if (editForm.password) body.password = editForm.password;
+      await api.put(`/users/${editingUser.id}`, body);
+      if (editingUser.id !== currentUser?.id && !!editForm.isActive !== !!editingUser.is_active) {
+        await api.patch(`/users/${editingUser.id}/toggle-active`);
+      }
+      toast.success(editForm.password ? 'User updated. The new password works from now on.' : 'User updated');
+      closeEdit();
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update user');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -315,12 +346,25 @@ export default function Users() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleToggleActive(u.id);
+                                  openEdit(u);
                                 }}
                                 className="btn-ghost p-1.5 sm:p-2 rounded-lg active:scale-95 transition-all"
-                                title="Toggle active"
+                                title="Edit user"
                               >
                                 <HiOutlinePencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (u.is_active && !confirm(`Deactivate ${u.full_name}? They will not be able to sign in.`)) return;
+                                  handleToggleActive(u.id);
+                                }}
+                                disabled={u.id === currentUser?.id}
+                                className={`btn-ghost p-1.5 sm:p-2 rounded-lg active:scale-95 transition-all disabled:opacity-30 ${u.is_active ? 'text-amber-600' : 'text-emerald-600'}`}
+                                title={u.is_active ? 'Deactivate user' : 'Activate user'}
+                              >
+                                {u.is_active ? <HiOutlineBan className="w-4 h-4" /> : <HiOutlineCheckCircle className="w-4 h-4" />}
                               </button>
                             </PermissionGate>
                             <PermissionGate permission="users.delete">
@@ -406,8 +450,8 @@ export default function Users() {
             <h2 className="text-base sm:text-lg font-semibold text-surface-900 dark:text-white mb-4">Create User</h2>
             <form onSubmit={handleCreate} className="space-y-4">
               <input type="text" placeholder="Full Name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className="input-field" required />
-              <input type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="input-field" required />
-              <input type="password" placeholder="Password (min 8 chars)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="input-field" required minLength={8} />
+              <input type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="input-field" required autoComplete="off" />
+              <input type="password" placeholder="Password (min 8 chars)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="input-field" required minLength={8} autoComplete="new-password" />
               <select value={form.roleId} onChange={(e) => setForm({ ...form, roleId: parseInt(e.target.value) })} className="input-field">
                 {roles.map((r) => (
                   <option key={r.id} value={r.id}>{r.name} — {r.description}</option>
@@ -416,6 +460,45 @@ export default function Users() {
               <div className="flex gap-3 justify-end">
                 <button type="button" onClick={() => setShowCreateModal(false)} className="btn-secondary">Cancel</button>
                 <button type="submit" className="btn-primary">Create</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit User Modal */}
+      {editingUser && editForm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-3 sm:p-4" onClick={closeEdit}>
+          <div className="glass-card p-4 sm:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto animate-slide-up bg-white dark:bg-surface-900 rounded-2xl" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-base sm:text-lg font-semibold text-surface-900 dark:text-white mb-1">Edit user</h2>
+            <p className="text-xs text-surface-500 mb-4">{editingUser.email}</p>
+            <form onSubmit={handleSaveEdit} className="space-y-4" autoComplete="off">
+              <label className="block">
+                <span className="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1">Full name</span>
+                <input type="text" value={editForm.fullName} onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })} className="input-field" required minLength={2} autoComplete="off" />
+              </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1">Email (used to sign in)</span>
+                <input type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} className="input-field" required autoComplete="off" />
+              </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1">Role</span>
+                <select value={editForm.roleId || ''} onChange={(e) => setEditForm({ ...editForm, roleId: parseInt(e.target.value, 10) })} className="input-field" disabled={editingUser.id === currentUser?.id}>
+                  {roles.map((r) => <option key={r.id} value={r.id}>{r.name} — {r.description}</option>)}
+                </select>
+                {editingUser.id === currentUser?.id && <span className="block text-[11px] text-surface-400 mt-1">You can't change your own role.</span>}
+              </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1">New password (leave empty to keep the current one)</span>
+                <input type="password" value={editForm.password} onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} className="input-field" minLength={8} placeholder="At least 8 characters" autoComplete="new-password" />
+              </label>
+              <label className="flex items-center gap-2 text-sm text-surface-700 dark:text-surface-300">
+                <input type="checkbox" checked={!!editForm.isActive} onChange={(e) => setEditForm({ ...editForm, isActive: e.target.checked })} disabled={editingUser.id === currentUser?.id} />
+                Active (can sign in)
+              </label>
+              <div className="flex gap-3 justify-end pt-1">
+                <button type="button" onClick={closeEdit} className="btn-secondary">Cancel</button>
+                <button type="submit" disabled={savingEdit} className="btn-primary">{savingEdit ? 'Saving…' : 'Save changes'}</button>
               </div>
             </form>
           </div>

@@ -28,7 +28,7 @@ class UserService {
     );
 
     const users = await db.query(
-      `SELECT u.id, u.full_name, u.email, u.avatar_url, u.is_active,
+      `SELECT u.id, u.full_name, u.email, u.avatar_url, u.is_active, u.role_id,
               u.last_login, u.created_at, r.name AS role,
               (SELECT COUNT(*) FROM user_permissions WHERE user_id = u.id) AS permission_count
        FROM users u
@@ -131,6 +131,16 @@ class UserService {
   async updateUser(userId, data, updatedBy, req) {
     const oldUser = await this.getUserById(userId);
 
+    // Nobody can lock themselves out: no changing your own role here
+    if (userId === updatedBy && data.roleId !== undefined && Number(data.roleId) !== Number(oldUser.role_id)) {
+      throw Object.assign(new Error("You can't change your own role. Ask another admin."), { statusCode: 400 });
+    }
+    // Emails are unique
+    if (data.email !== undefined) {
+      const [taken] = await db.query('SELECT id FROM users WHERE email = ? AND id <> ?', [data.email, userId]);
+      if (taken) throw Object.assign(new Error('Another user already has this email'), { statusCode: 409 });
+    }
+
     const updates = {};
     if (data.fullName !== undefined) updates.full_name = data.fullName;
     if (data.email !== undefined) updates.email = data.email;
@@ -181,6 +191,9 @@ class UserService {
     }
 
     const newStatus = !user.is_active;
+    if (userId === updatedBy && !newStatus) {
+      throw Object.assign(new Error("You can't deactivate your own account"), { statusCode: 400 });
+    }
     await db.query('UPDATE users SET is_active = ? WHERE id = ?', [newStatus, userId]);
 
     await loggerService.logAction({
