@@ -88,6 +88,9 @@ app.use('/api', (req, res, next) => { skuMigration.runOnce().then(() => next());
 // Prepared journal guides, added once as unpublished drafts (see jobs/journalSeed.js)
 const journalSeed = require('./jobs/journalSeed');
 app.use('/api', (req, res, next) => { journalSeed.runOnce().then(() => next()); });
+// One-time data corrections without an Admin screen (see jobs/dataFixes.js)
+const dataFixes = require('./jobs/dataFixes');
+app.use('/api', (req, res, next) => { dataFixes.runOnce().then(() => next()); });
 
 // ── API Routes ──────────────────────────────────────────
 app.use('/api/auth', authRoutes);
