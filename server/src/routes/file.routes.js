@@ -10,6 +10,7 @@ router.use(auth());
 // Browse and stats
 router.get('/', requirePermission('files.read'), fileController.browseDirectory);
 router.get('/stats', requirePermission('files.read'), fileController.getStats);
+router.get('/usage', requirePermission('files.read'), fileController.getUsage); // where a file/folder is used on the site
 
 // Create folder & upload
 router.post('/folder', requirePermission('files.create'), fileController.createFolder);

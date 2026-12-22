@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../services/api';
-import { assetUrl } from '../config/env';
+import { assetUrl, STOREFRONT_ORIGIN } from '../config/env';
 import { toast } from '../components/ui/Toast';
 import PermissionGate from '../components/ui/PermissionGate';
 import { getFileTypeInfo, formatFileSize } from '../utils/fileTypes';
@@ -26,6 +26,16 @@ import {
 
 /** Public address of a stored file (Blob URL in production, /uploads path locally) */
 const fileHref = (item) => (item?.fullUrl ? item.fullUrl : assetUrl(item?.url));
+/** Small, fast preview through the storefront's image optimiser (originals can be several MB); the original is the fallback */
+const thumbHref = (item, w = 384) => {
+  const full = fileHref(item);
+  if (!/^https:/.test(STOREFRONT_ORIGIN) || !/^https:/.test(full || '') || /\.(svg|gif|ico)$/i.test(full)) return full;
+  return `${STOREFRONT_ORIGIN}/_next/image?url=${encodeURIComponent(full)}&w=${w}&q=70`;
+};
+const fallbackToOriginal = (item) => (e) => {
+  const full = fileHref(item);
+  if (e.currentTarget.src !== full) e.currentTarget.src = full;
+};
 
 export default function FileManager() {
   const [currentDir, setCurrentDir] = useState('');
@@ -59,6 +69,16 @@ export default function FileManager() {
 
   const fileInputRef = useRef(null);
   const requestNo = useRef(0); // only the latest folder request may update the screen
+  const [usage, setUsage] = useState(null); // where the selected item is used on the site (null = loading)
+  useEffect(() => {
+    if (!selectedItem?.name) return undefined;
+    let alive = true;
+    setUsage(null);
+    api.get('/files/usage', { params: { dir: currentDir, name: selectedItem.name } })
+      .then(({ data }) => { if (alive) setUsage(data.data?.usage || []); })
+      .catch(() => { if (alive) setUsage([]); });
+    return () => { alive = false; };
+  }, [selectedItem?.name, currentDir]);
   const [query, setQuery] = useState(''); // search text, applied 300 ms after typing stops
   useEffect(() => {
     const t = setTimeout(() => setQuery(search.trim()), 300);
@@ -303,7 +323,7 @@ export default function FileManager() {
             File Manager
           </h1>
           <p className="text-sm text-surface-500 dark:text-surface-400 mt-0.5">
-            Local storage file explorer & asset library
+            Images and files used across the website
           </p>
         </div>
 
@@ -615,7 +635,8 @@ export default function FileManager() {
                             <div className="h-28 bg-surface-100 dark:bg-surface-800/60 relative flex items-center justify-center overflow-hidden">
                               {isImage ? (
                                 <img
-                                  src={fileFullUrl}
+                                  src={thumbHref(file)}
+                                  onError={fallbackToOriginal(file)}
                                   alt={file.name}
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                   loading="lazy"
@@ -728,7 +749,8 @@ export default function FileManager() {
                 </div>
               ) : getFileTypeInfo(selectedItem).type === 'image' ? (
                 <img
-                  src={fileHref(selectedItem)}
+                  src={thumbHref(selectedItem, 640)}
+                  onError={fallbackToOriginal(selectedItem)}
                   alt={selectedItem.name}
                   className="w-full h-full object-contain p-2"
                 />
@@ -744,6 +766,18 @@ export default function FileManager() {
                     {selectedItem.extension}
                   </span>
                 </div>
+              )}
+            </div>
+
+            {/* Where it is used */}
+            <div className="rounded-lg border border-surface-200 dark:border-surface-700 p-2.5 text-xs">
+              <p className="text-surface-400 text-[10px] mb-1">Used on the website</p>
+              {usage === null ? (
+                <p className="text-surface-400">Checking…</p>
+              ) : usage.length ? (
+                <ul className="space-y-0.5 text-surface-700 dark:text-surface-200">{usage.map((u) => <li key={u}>{u}</li>)}</ul>
+              ) : (
+                <p className="text-surface-500">Not used anywhere. Safe to rename or delete.</p>
               )}
             </div>
 

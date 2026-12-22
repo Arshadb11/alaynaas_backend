@@ -101,6 +101,12 @@ const deleteItem = asyncHandler(async (req, res) => {
   res.json({ message: `Successfully deleted "${name}"`, data: result });
 });
 
+const getUsage = asyncHandler(async (req, res) => {
+  const { dir = '', name = '' } = req.query;
+  if (!name) return res.status(400).json({ error: 'Item name is required.' });
+  res.json({ data: { usage: await filesystemService.usage({ dir, name }) } });
+});
+
 const getStats = asyncHandler(async (req, res) => {
   const stats = await filesystemService.getStorageStats();
   res.json({ data: stats });
@@ -113,4 +119,5 @@ module.exports = {
   renameItem,
   deleteItem,
   getStats,
+  getUsage,
 };
