@@ -84,11 +84,13 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    // Only handle 401s; skip refresh endpoint and already-retried requests
+    // Only handle 401s; skip refresh endpoint and already-retried requests.
+    // A 401 from login is a wrong email/password, not an expired session: show it as it is.
     if (
       error.response?.status !== 401 ||
       originalRequest._retry ||
-      originalRequest.url === '/auth/refresh'
+      originalRequest.url === '/auth/refresh' ||
+      originalRequest.url === '/auth/login'
     ) {
       return Promise.reject(error);
     }
