@@ -12,7 +12,12 @@ export const API_URL = String(import.meta.env.VITE_API_URL || 'http://localhost:
 export const API_ORIGIN = API_URL.replace(/\/api$/, '');
 
 /** Origin of the storefront website (serves /images/* and the public pages) */
-export const STOREFRONT_ORIGIN = String(import.meta.env.VITE_STOREFRONT_URL || 'http://localhost:3001').replace(/\/+$/, '');
+// When VITE_STOREFRONT_URL is not set on a live admin (admin.example.com), the website is www.example.com.
+const guessStorefront = () => {
+  const h = typeof window !== 'undefined' ? window.location.hostname : '';
+  return /^admin\./i.test(h) ? `https://www.${h.replace(/^admin\./i, '')}` : 'http://localhost:3001';
+};
+export const STOREFRONT_ORIGIN = String(import.meta.env.VITE_STOREFRONT_URL || guessStorefront()).replace(/\/+$/, '');
 
 /**
  * Turn a stored asset reference into a URL the browser can load:

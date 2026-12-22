@@ -30,7 +30,7 @@ const fileHref = (item) => (item?.fullUrl ? item.fullUrl : assetUrl(item?.url));
 const thumbHref = (item, w = 384) => {
   const full = fileHref(item);
   if (!/^https:/.test(STOREFRONT_ORIGIN) || !/^https:/.test(full || '') || /\.(svg|gif|ico)$/i.test(full)) return full;
-  return `${STOREFRONT_ORIGIN}/_next/image?url=${encodeURIComponent(full)}&w=${w}&q=70`;
+  return `${STOREFRONT_ORIGIN}/_next/image?url=${encodeURIComponent(full)}&w=${w}&q=75`;
 };
 const fallbackToOriginal = (item) => (e) => {
   const full = fileHref(item);
