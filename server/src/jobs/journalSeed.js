@@ -10,6 +10,7 @@ const journalService = require('../services/journal.service');
 const BATCHES = [
   { flag: 'journal_seed_guides_1', items: () => require('./content/journal-guides-1') },
   { flag: 'journal_seed_guides_2', items: () => require('./content/journal-guides-2') },
+  { flag: 'journal_seed_guides_3', items: () => require('./content/journal-guides-3') },
 ];
 
 /**
