@@ -78,7 +78,14 @@ const renameItem = asyncHandler(async (req, res) => {
 });
 
 const deleteItem = asyncHandler(async (req, res) => {
-  const { dir = '', name } = req.body;
+  const { dir = '', name, force = false } = req.body;
+  // A file still shown on the site is only deleted after the admin confirms (force)
+  if (!force) {
+    const usage = await filesystemService.usage({ dir, name });
+    if (usage.length) {
+      return res.status(409).json({ error: `"${name}" is in use: ${usage.join(', ')}`, usage, needsConfirm: true });
+    }
+  }
   const result = await filesystemService.deleteItem({ dir, name });
 
   // Audit log
@@ -87,7 +94,7 @@ const deleteItem = asyncHandler(async (req, res) => {
     userEmail: req.user.email,
     action: 'ITEM_DELETE',
     category: 'FILES',
-    details: { name, dir, isDirectory: result.isDirectory },
+    details: { name, dir, isDirectory: result.isDirectory, forced: Boolean(force) },
     req,
   });
 

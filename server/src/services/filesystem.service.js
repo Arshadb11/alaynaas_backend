@@ -1,5 +1,9 @@
 const path = require('path');
 const storage = require('./storage.service');
+const { usageOf } = require('./fileUsage.service');
+
+/** An error the admin should see as is (bad name, missing item, name taken), not a server failure */
+const userError = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 
 /**
  * Categorize extensions for UI icons and filtering
@@ -153,14 +157,14 @@ class FilesystemService {
   async createFolder({ dir = '', name }) {
     const sanitized = cleanItemName(name);
     if (!sanitized || sanitized.startsWith('.')) {
-      throw new Error('Invalid folder name. Cannot be empty or contain special characters.');
+      throw userError('Invalid folder name. It cannot be empty or start with a dot.');
     }
 
     const { relativeDir } = this.getSafePath(dir);
     const newRelPath = joinRel(relativeDir, sanitized);
 
     if (await storage.exists(newRelPath)) {
-      throw new Error(`A folder or file named "${sanitized}" already exists.`);
+      throw userError(`A folder or file named "${sanitized}" already exists here.`, 409);
     }
 
     await storage.createFolder(newRelPath);
@@ -182,7 +186,7 @@ class FilesystemService {
     const cleanNew = cleanItemName(newName);
 
     if (!cleanOld || !cleanNew || cleanNew.startsWith('.')) {
-      throw new Error('Both old and new names are required.');
+      throw userError('Please enter a new name.');
     }
 
     const { relativeDir } = this.getSafePath(dir);
@@ -190,10 +194,17 @@ class FilesystemService {
     const newRel = joinRel(relativeDir, cleanNew);
 
     if (!(await storage.exists(oldRel))) {
-      throw new Error(`"${cleanOld}" does not exist.`);
+      throw userError(`"${cleanOld}" no longer exists. Refresh the folder.`, 404);
     }
+    if (cleanOld === cleanNew) throw userError('The new name is the same as the old one.');
     if (await storage.exists(newRel)) {
-      throw new Error(`An item named "${cleanNew}" already exists.`);
+      throw userError(`An item named "${cleanNew}" already exists here.`, 409);
+    }
+    // Renaming changes the file's address, which would break every page showing it
+    const info = await storage.stat(oldRel);
+    const used = await usageOf(oldRel, info?.type === 'dir');
+    if (used.length) {
+      throw userError(`"${cleanOld}" can't be renamed because it is in use: ${used.join(', ')}. Upload the file under the new name instead, or change those first.`, 409);
     }
 
     await storage.move(oldRel, newRel);
@@ -208,10 +219,20 @@ class FilesystemService {
   /**
    * Delete a file or folder
    */
+  /** Where a file or folder in dir is used on the site (see fileUsage.service) */
+  async usage({ dir = '', name }) {
+    const cleanName = path.basename(name || '').trim();
+    const { relativeDir } = this.getSafePath(dir);
+    const rel = joinRel(relativeDir, cleanName);
+    const info = await storage.stat(rel);
+    if (!info) return [];
+    return usageOf(rel, info.type === 'dir');
+  }
+
   async deleteItem({ dir = '', name }) {
     const cleanName = path.basename(name || '').trim();
     if (!cleanName) {
-      throw new Error('Item name is required.');
+      throw userError('Item name is required.');
     }
 
     const { relativeDir } = this.getSafePath(dir);
@@ -219,7 +240,7 @@ class FilesystemService {
 
     const info = await storage.stat(rel);
     if (!info) {
-      throw new Error(`"${cleanName}" does not exist.`);
+      throw userError(`"${cleanName}" no longer exists. Refresh the folder.`, 404);
     }
 
     await storage.remove(rel);

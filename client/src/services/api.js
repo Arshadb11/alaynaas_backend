@@ -58,6 +58,12 @@ api.interceptors.request.use(async (config) => {
 
   const forwarded = new FormData();
   const refs = [];
+  // Progress for the screen that asked (onUploadProgress), across all files of this request:
+  // the real bytes go to Blob here, so the small follow-up request must not drive the bar.
+  const report = typeof config.onUploadProgress === 'function' ? config.onUploadProgress : null;
+  delete config.onUploadProgress;
+  const total = entries.reduce((s, [, v]) => s + (v instanceof File ? v.size : 0), 0) || 1;
+  let done = 0;
   for (const [field, value] of entries) {
     if (!(value instanceof File)) {
       forwarded.append(field, value);
@@ -70,7 +76,10 @@ api.interceptors.request.use(async (config) => {
       token: clientToken,
       contentType: value.type || undefined,
       multipart: value.size > 8 * 1024 * 1024,
+      onUploadProgress: report ? ({ loaded }) => report({ loaded: Math.min(total, done + loaded), total }) : undefined,
     });
+    done += value.size;
+    if (report) report({ loaded: done, total });
     refs.push({ field, pathname: uploaded.pathname, name: value.name, type: value.type });
   }
   forwarded.append('__blobUploads', JSON.stringify(refs));

@@ -24,6 +24,9 @@ import {
 } from 'react-icons/hi';
 
 
+/** Public address of a stored file (Blob URL in production, /uploads path locally) */
+const fileHref = (item) => (item?.fullUrl ? item.fullUrl : assetUrl(item?.url));
+
 export default function FileManager() {
   const [currentDir, setCurrentDir] = useState('');
   const [breadcrumbs, setBreadcrumbs] = useState([{ name: 'Home', path: '' }]);
@@ -55,31 +58,41 @@ export default function FileManager() {
   const [uploadProgress, setUploadProgress] = useState(0);
 
   const fileInputRef = useRef(null);
+  const requestNo = useRef(0); // only the latest folder request may update the screen
+  const [query, setQuery] = useState(''); // search text, applied 300 ms after typing stops
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
   // Load directory contents
   const fetchContents = useCallback(
     async (dirToLoad = currentDir) => {
       setLoading(true);
+      const my = ++requestNo.current;
       try {
         const { data } = await api.get('/files', {
           params: {
             dir: dirToLoad,
-            search,
+            search: query,
             filterType,
             sortBy,
             sortOrder,
           },
         });
+        if (my !== requestNo.current) return null; // a newer request is on its way
         setFolders(data.folders || []);
         setFiles(data.files || []);
         setBreadcrumbs(data.breadcrumbs || [{ name: 'Home', path: '' }]);
+        return data;
       } catch (err) {
-        toast.error('Failed to load folder contents');
+        if (my === requestNo.current) toast.error(err.response?.data?.error || 'Failed to load folder contents');
+        return null;
       } finally {
-        setLoading(false);
+        if (my === requestNo.current) setLoading(false);
       }
     },
-    [currentDir, search, filterType, sortBy, sortOrder]
+    [currentDir, query, filterType, sortBy, sortOrder]
   );
 
   const fetchStats = async () => {
@@ -91,8 +104,9 @@ export default function FileManager() {
 
   useEffect(() => {
     fetchContents();
-    fetchStats();
   }, [fetchContents]);
+  // Storage totals scan every file, so only on open and after uploads / deletes (not on every search)
+  useEffect(() => { fetchStats(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Navigate into folder
   const handleOpenFolder = (folderPath) => {
@@ -199,12 +213,16 @@ export default function FileManager() {
         newName: renameValue.trim(),
       });
       toast.success('Renamed successfully');
+      const oldName = showRenameModal.name;
+      const newName = renameValue.trim();
       setShowRenameModal(null);
       setRenameValue('');
-      if (selectedItem?.name === showRenameModal.name) {
-        setSelectedItem((prev) => (prev ? { ...prev, name: renameValue.trim() } : null));
+      const fresh = await fetchContents();
+      if (selectedItem?.name === oldName) {
+        const f = fresh?.files?.find((x) => x.name === newName);
+        const d = fresh?.folders?.find((x) => x.name === newName);
+        setSelectedItem(f || (d ? { ...d, isFolder: true } : null));
       }
-      fetchContents();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to rename item');
     }
@@ -218,6 +236,7 @@ export default function FileManager() {
         data: {
           dir: currentDir,
           name: deleteConfirm.name,
+          force: Boolean(deleteConfirm.usage),
         },
       });
       toast.success(`Deleted "${deleteConfirm.name}"`);
@@ -228,15 +247,22 @@ export default function FileManager() {
       fetchContents();
       fetchStats();
     } catch (err) {
+      if (err.response?.status === 409 && err.response?.data?.needsConfirm) {
+        setDeleteConfirm((d) => (d ? { ...d, usage: err.response.data.usage } : d));
+        return;
+      }
       toast.error(err.response?.data?.error || 'Failed to delete item');
     }
   };
 
   // Copy full URL
-  const handleCopyUrl = (fileUrl) => {
-    const fullUrl = assetUrl(fileUrl);
-    navigator.clipboard.writeText(fullUrl);
-    toast.success('File URL copied to clipboard');
+  const handleCopyUrl = async (fullUrl) => {
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      toast.success('File link copied');
+    } catch {
+      toast.error('Could not copy. Select the link in the panel and copy it.');
+    }
   };
 
   return (
@@ -575,7 +601,7 @@ export default function FileManager() {
                         const typeInfo = getFileTypeInfo(file);
                         const isSelected = selectedItem?.name === file.name && !selectedItem?.isFolder;
                         const isImage = typeInfo.type === 'image';
-                        const fileFullUrl = `${API_SERVER_URL}${file.url}`;
+                        const fileFullUrl = fileHref(file);
 
                         return (
                           <div
@@ -657,7 +683,7 @@ export default function FileManager() {
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleCopyUrl(file.url);
+                                      handleCopyUrl(fileHref(file));
                                     }}
                                     className="p-1 text-surface-400 hover:text-purple-600 rounded mr-1"
                                     title="Copy Link"
@@ -702,7 +728,7 @@ export default function FileManager() {
                 </div>
               ) : getFileTypeInfo(selectedItem).type === 'image' ? (
                 <img
-                  src={`${API_SERVER_URL}${selectedItem.url}`}
+                  src={fileHref(selectedItem)}
                   alt={selectedItem.name}
                   className="w-full h-full object-contain p-2"
                 />
@@ -740,9 +766,9 @@ export default function FileManager() {
                   </div>
 
                   <div>
-                    <p className="text-surface-400 text-[10px]">URL Path</p>
+                    <p className="text-surface-400 text-[10px]">Link</p>
                     <p className="font-mono text-[11px] text-surface-600 dark:text-surface-300 break-all bg-surface-100 dark:bg-surface-800 p-1.5 rounded-lg select-all">
-                      {selectedItem.url}
+                      {fileHref(selectedItem)}
                     </p>
                   </div>
                 </>
@@ -761,7 +787,7 @@ export default function FileManager() {
               {!selectedItem.isFolder && (
                 <>
                   <button
-                    onClick={() => handleCopyUrl(selectedItem.url)}
+                    onClick={() => handleCopyUrl(fileHref(selectedItem))}
                     className="w-full btn-secondary text-xs flex items-center justify-center gap-2 py-2"
                   >
                     <HiOutlineClipboardCopy className="w-4 h-4" />
@@ -769,7 +795,7 @@ export default function FileManager() {
                   </button>
 
                   <a
-                    href={`${API_SERVER_URL}${selectedItem.url}`}
+                    href={fileHref(selectedItem)}
                     download={selectedItem.name}
                     target="_blank"
                     rel="noreferrer"
@@ -899,8 +925,15 @@ export default function FileManager() {
             <p className="text-xs text-surface-600 dark:text-surface-300 mb-4">
               Are you sure you want to permanently delete{' '}
               <span className="font-bold">"{deleteConfirm.name}"</span>?
-              {deleteConfirm.isDirectory && ' All subfolders and files inside will also be removed from disk.'}
+              {deleteConfirm.isDirectory && ' All subfolders and files inside will also be removed.'}
             </p>
+            {deleteConfirm.usage && (
+              <div className="mb-4 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-200">
+                <p className="font-semibold mb-1">This is still shown on the website:</p>
+                <ul className="list-disc ps-4 space-y-0.5">{deleteConfirm.usage.map((u) => <li key={u}>{u}</li>)}</ul>
+                <p className="mt-2">Deleting it will leave a broken image there. Replace it in those places first, or delete anyway.</p>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
               <button
@@ -915,7 +948,7 @@ export default function FileManager() {
                 onClick={handleDeleteItem}
                 className="btn-danger text-xs py-2 px-4"
               >
-                Yes, Delete Permanently
+                {deleteConfirm.usage ? 'Delete anyway' : 'Yes, Delete Permanently'}
               </button>
             </div>
           </div>
