@@ -27,6 +27,24 @@ const changePasswordSchema = Joi.object({
 router.post('/login', loginRateLimiter(), validate(loginSchema), authController.login);
 router.post('/refresh', authController.refresh);
 
+// Forgot password: a one-time link emailed to the account's own address (services/adminReset.service.js)
+const adminReset = require('../services/adminReset.service');
+router.post('/forgot-password', validate(Joi.object({ email: Joi.string().email().required() })), async (req, res, next) => {
+  try {
+    await adminReset.requestReset(req.body.email, req);
+    res.json({ success: true, message: 'If that email belongs to an admin account, a reset link is on its way.' });
+  } catch (e) { next(e); }
+});
+router.post('/reset-password', validate(Joi.object({
+  token: Joi.string().hex().length(64).required(),
+  password: Joi.string().min(8).max(128).required(),
+})), async (req, res, next) => {
+  try {
+    await adminReset.resetPassword(req.body.token, req.body.password, req);
+    res.json({ success: true, message: 'Password changed. You can sign in now.' });
+  } catch (e) { next(e); }
+});
+
 // Authenticated routes
 router.post('/logout', auth(), authController.logout);
 router.post('/logout-all', auth(), authController.logoutAll);

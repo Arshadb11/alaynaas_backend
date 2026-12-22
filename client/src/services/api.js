@@ -120,7 +120,7 @@ api.interceptors.response.use(
       processQueue(refreshError, null);
       accessToken = null;
       // Only redirect if we're not already on login
-      if (window.location.pathname !== '/login') {
+      if (!['/login', '/forgot-password', '/reset-password'].includes(window.location.pathname)) {
         window.location.href = '/login';
       }
       return Promise.reject(refreshError);
