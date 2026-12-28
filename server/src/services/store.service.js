@@ -684,9 +684,9 @@ class StoreService {
         if (builder) {
           const bad = (msg) => Object.assign(new Error(msg), { statusCode: 400 });
           const ids = (Array.isArray(rawItem.set_picks) ? rawItem.set_picks : []).map((x) => parseInt(x, 10)).filter((n) => n > 0);
-          const box = builder.boxes.find((b) => b.key === rawItem.box);
+          const box = builder.boxes.find((b) => b.key === rawItem.box) || null;
           if (ids.length !== builder.picks) throw bad(`Choose ${builder.picks} perfumes for "${prod.name}"`);
-          if (!box) throw bad(`Choose a box colour for "${prod.name}"`);
+          if (builder.boxes.length && !box) throw bad(`Choose a box colour for "${prod.name}"`);
           const counts = ids.reduce((m, id) => m.set(id, (m.get(id) || 0) + 1), new Map());
           const found = new Map();
           for (const [pid, n] of counts) {
@@ -712,7 +712,7 @@ class StoreService {
           setPicks = ids.map((id) => found.get(id));
           bundleSnapshot = JSON.stringify([
             ...setPicks.map((p) => ({ product_id: p.id, name: p.name, name_ar: p.name_ar, size: builder.pickSize, quantity: 1, image_url: p.image_url, pick: true })),
-            { name: box.en, name_ar: box.ar, size: 'Box', quantity: 1, box: box.key },
+            ...(box ? [{ name: box.en, name_ar: box.ar, size: 'Box', quantity: 1, box: box.key }] : []),
           ]);
         }
 

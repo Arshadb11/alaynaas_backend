@@ -15,6 +15,13 @@ const SET_BUILDERS = {
       { key: 'black', en: 'Black box', ar: 'علبة سوداء' },
     ],
   },
+  // Travel Set: 3 perfumes in 10ml, no box choice
+  'travel-set': {
+    picks: 3,
+    pickSize: '10ml',
+    pickCategory: 'perfumes',
+    boxes: [],
+  },
 };
 
 const builderFor = (slug) => SET_BUILDERS[String(slug || '')] || null;
