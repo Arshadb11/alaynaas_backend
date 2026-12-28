@@ -18,7 +18,7 @@ import {
   HiOutlineTicket,
 } from 'react-icons/hi';
 import HeroSliderManager from '../components/storefront/HeroSliderManager';
-import HouseDisciplinesManager from '../components/storefront/HouseDisciplinesManager';
+import HomeSectionsManager from '../components/storefront/HomeSectionsManager';
 import PagesManager from '../components/storefront/PagesManager';
 import JournalManager from '../components/storefront/JournalManager';
 import ContactManager from '../components/storefront/ContactManager';
@@ -256,7 +256,7 @@ function AnnouncementBar() {
 /* ───────────── Module registry: add future sub-modules here ───────────── */
 const SECTIONS = [
   { id: 'hero', label: 'Hero Slider', icon: HiOutlinePhotograph, component: HeroSliderManager },
-  { id: 'disciplines', label: 'House Disciplines', icon: HiOutlineTemplate, component: HouseDisciplinesManager },
+  { id: 'homepage', label: 'Homepage', icon: HiOutlineTemplate, component: HomeSectionsManager },
   { id: 'journal', label: 'Journal', icon: HiOutlineDocumentText, component: JournalManager },
   { id: 'contact', label: 'Contact', icon: HiOutlineSpeakerphone, component: ContactManager },
   { id: 'atelier', label: 'Atelier', icon: HiOutlineSparkles, component: AtelierManager },

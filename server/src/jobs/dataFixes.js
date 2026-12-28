@@ -7,6 +7,14 @@ const logger = require('../config/winston');
 
 const FIXES = [
   {
+    flag: 'seed_home_sections_v1',
+    // Homepage sections editable in Admin > Storefront > Homepage (defaults in services/homeSections.defaults.js)
+    run: () => db.query(
+      "INSERT IGNORE INTO system_settings (`group`, `key`, `value`, `type`, `is_public`, `description`) VALUES ('homepage', 'home_sections', ?, 'json', 1, 'Homepage sections: collection, bands, brand tiles, reviews, journal, sign-up')",
+      [JSON.stringify(require('../services/homeSections.defaults'))],
+    ),
+  },
+  {
     flag: 'fix_size_4x10ml_name_ar',
     // The "4 x 10ml Set" size (Discovery Set) was created with a garbled Arabic name
     run: () => db.query(

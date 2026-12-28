@@ -206,6 +206,37 @@ class SettingsService {
    * "The House Disciplines" homepage section: section texts + up to 8 category cards.
    * Each card points at a category (by slug); image/text/link overrides are optional.
    */
+  /** Homepage sections (Admin > Storefront > Homepage): known fields only, plain text, safe images and links */
+  _sanitizeHomeSections(raw) {
+    const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const text = (s, max = 200) => String(s ?? '').replace(/[<>]/g, '').trim().slice(0, max);
+    const image = (u) => {
+      const url = String(u ?? '').trim().slice(0, 300);
+      if (/^\/(uploads|images)\/[^\s<>"'\\]+$/.test(url) || /^https:\/\/[^\s<>"'\\]+$/i.test(url)) return url;
+      return '';
+    };
+    const both = (m, field, max) => ({ [`${field}_en`]: text(m?.[`${field}_en`], max), [`${field}_ar`]: text(m?.[`${field}_ar`], max) });
+    const on = (m) => m?.active !== false;
+    const c = o.collection || {};
+    const w = o.way || {};
+    return {
+      collection: { active: on(c), ...both(c, 'kicker', 60), ...both(c, 'title', 120), ...both(c, 'link', 40) },
+      bands: (Array.isArray(o.bands) ? o.bands : []).slice(0, 4).map((b) => ({
+        key: text(b?.key, 30).replace(/[^a-z0-9-_]/gi, '') || 'band',
+        active: on(b), img: image(b?.img), href: this._cleanLink(b?.href),
+        product_slug: text(b?.product_slug, 120).replace(/[^a-z0-9-]/gi, ''),
+        ...both(b, 'kicker', 60), ...both(b, 'title', 100), ...both(b, 'text', 320), ...both(b, 'cta', 40), ...both(b, 'badge', 30),
+      })),
+      way: {
+        active: on(w), ...both(w, 'kicker', 60), ...both(w, 'title', 100),
+        items: (Array.isArray(w.items) ? w.items : []).slice(0, 4).map((it) => ({ img: image(it?.img), ...both(it, 'title', 60), ...both(it, 'text', 160) })),
+      },
+      reviews: { active: on(o.reviews), ...both(o.reviews, 'kicker', 60) },
+      journal: { active: on(o.journal), ...both(o.journal, 'kicker', 60), ...both(o.journal, 'title', 100), ...both(o.journal, 'link', 40) },
+      signup: { active: on(o.signup), ...both(o.signup, 'title', 100), ...both(o.signup, 'text', 240), ...both(o.signup, 'cta', 30) },
+    };
+  }
+
   _sanitizeHouseDisciplines(raw) {
     const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const text = (s, max = 200) => String(s ?? '').replace(/[<>]/g, '').trim().slice(0, max);
@@ -264,6 +295,7 @@ class SettingsService {
       if (key === 'marquee_speed') value = Math.min(300, Math.max(10, Number(rawValue) || 48));
       if (key === 'hero_slides') value = this._sanitizeHeroSlides(rawValue);
       if (key === 'house_disciplines') value = this._sanitizeHouseDisciplines(rawValue);
+      if (key === 'home_sections') value = this._sanitizeHomeSections(rawValue);
       if (key === 'hero_interval') value = Math.min(20, Math.max(3, Number(rawValue) || 7));
       const serialized = this._serializeValue(value, meta.type);
 
@@ -321,6 +353,7 @@ class SettingsService {
       'favicon',
       'hero_slide', // slider image: file is stored only; the slide list is saved via PUT /settings
       'house_discipline', // House Disciplines card image: stored only; saved via PUT /settings
+      'home_section', // Homepage section image (Admin > Storefront > Homepage): stored only; saved via PUT /settings
       'journal_cover', // Journal entry cover image: stored only; saved with the entry
     ];
 
@@ -338,7 +371,7 @@ class SettingsService {
     const assetUrl = storage.relativeUrl(rel);
 
     // If a targetKey is specified, automatically update that setting
-    if (targetKey && targetKey !== 'hero_slide' && targetKey !== 'house_discipline') {
+    if (targetKey && targetKey !== 'hero_slide' && targetKey !== 'house_discipline' && targetKey !== 'home_section') {
       await db.query(
         'UPDATE system_settings SET `value` = ?, `updated_by_user_id` = ? WHERE `key` = ?',
         [assetUrl, user?.id || null, targetKey]
