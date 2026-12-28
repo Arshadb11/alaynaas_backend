@@ -25,10 +25,12 @@ class ReviewsService {
       `SELECT r.id, r.name, r.rating, r.title, r.body, r.created_at, p.name AS product_name, p.slug AS product_slug
        FROM product_reviews r JOIN products p ON p.id = r.product_id
        WHERE r.status = 'approved' AND r.rating >= 4
+         AND p.status = 'active' AND p.deleted_at IS NULL -- only products on sale (hidden ones keep their reviews)
        ORDER BY r.created_at DESC, r.id DESC LIMIT ${lim}`
     );
     const [agg] = await db.query(
-      `SELECT COUNT(*) AS n, AVG(rating) AS avg FROM product_reviews WHERE status = 'approved'`
+      `SELECT COUNT(*) AS n, AVG(r.rating) AS avg FROM product_reviews r JOIN products p ON p.id = r.product_id
+       WHERE r.status = 'approved' AND p.status = 'active' AND p.deleted_at IS NULL`
     );
     return {
       reviews,
